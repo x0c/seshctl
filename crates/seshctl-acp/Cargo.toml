@@ -1,0 +1,14 @@
+[package]
+name = "seshctl-acp"
+description = "Dual-stack ACP v1 (stable) and v2 (Preview) stdio protocol adapter for seshctl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+seshctl-core = { path = "../seshctl-core" }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

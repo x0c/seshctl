@@ -57,6 +57,6 @@ jobs:
         run: cargo test --workspace --all-features --locked
       - name: Smoke test CLI
         run: |
-          cargo run --locked -p asc-cli -- version --json
-          cargo run --locked -p asc-cli -- describe --json > /dev/null
-          cargo run --locked -p asc-cli -- doctor --json > /dev/null
+          cargo run --locked -p seshctl-cli -- version --json
+          cargo run --locked -p seshctl-cli -- describe --json > /dev/null
+          cargo run --locked -p seshctl-cli -- doctor --json > /dev/null

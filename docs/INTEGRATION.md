@@ -11,14 +11,14 @@ platform limits below). Core needs only the standard library.
 
 ```sh
 VERSION=0.1.5
-BASE=https://github.com/x0c/agent-session-control/releases/download/v${VERSION}
-WHEEL="agent-session-control @ ${BASE}/agent_session_control-${VERSION}-py3-none-any.whl"
+BASE=https://github.com/x0c/seshctl/releases/download/v${VERSION}
+WHEEL="seshctl @ ${BASE}/seshctl-${VERSION}-py3-none-any.whl"
 
 # Core only (launch plans, store, correlation, JSON CLI): no extras.
 pip install "${WHEEL}"
 
 # Observing controller (`history` is kept as a zero-dependency compatibility
-# extra; install the standalone native `sesskit >= 0.3.20` binary on PATH).
+# extra; install the standalone native `seshkit >= 0.3.20` binary on PATH).
 pip install "${WHEEL}[history]"
 
 # ACP adapter over the observing controller (default full setup):
@@ -29,8 +29,8 @@ Releases from 0.1.3 on are published on GitHub Releases; PyPI only carries
 the historical 0.1.1/0.1.2 uploads, so install the fixed wheel above rather
 than a bare name version.
 
-Native-history observation shells out to the standalone Rust `sesskit` CLI
-(`>=0.3.20` on `PATH` or `SESSKIT_BIN`); no Python `sesskit` package or
+Native-history observation shells out to the standalone Rust `seshkit` CLI
+(`>=0.3.20` on `PATH` or `SESHKIT_BIN`); no Python `seshkit` package or
 `[tool.uv.sources]` entry is needed.
 
 The final dependency handoff is these versioned artifacts, never an
@@ -48,7 +48,7 @@ Ruff, format checking, Pyrefly, wheel/sdist checks, clean core/history/ACP/
 combined installs, plain-pip installation and a repository-external audited
 consumer also passed. The native Codex turn and headless Claude/Codex/OpenCode
 MCP fixtures used native approval defaults; these are not hosted-TUI MCP proofs.
-The [six-job macOS/Linux CI matrix](https://github.com/x0c/agent-session-control/actions/runs/41302540526)
+The [six-job macOS/Linux CI matrix](https://github.com/x0c/seshctl/actions/runs/41302540526)
 passed on Python 3.10, 3.12 and 3.14: each job ran 368 tests and 30 subtests,
 explicitly excluding the four login/quota-gated live tests.
 
@@ -72,32 +72,32 @@ wait-timeout honesty.
 Assessment prompts/expected answers remain test fixtures, not installed Skill
 references. The catalog, model and case limits preclude an all-runtime guarantee.
 
-[GitHub Release 0.1.1](https://github.com/x0c/agent-session-control/releases/tag/v0.1.1)
-and [PyPI 0.1.1](https://pypi.org/project/agent-session-control/0.1.1/)
+[GitHub Release 0.1.1](https://github.com/x0c/seshctl/releases/tag/v0.1.1)
+and [PyPI 0.1.1](https://pypi.org/project/seshctl/0.1.1/)
 are published. Their wheel and sdist SHA256 hashes match byte-for-byte. Both
 anonymous GitHub downloads and uncached, repository-external PyPI installations
 passed; the PyPI installation report resolved the package from
 `files.pythonhosted.org`, not a local wheel. Core-only and history/ACP installs
-passed separately, with the latter still explicitly supplying SessKit's fixed
+passed separately, with the latter still explicitly supplying SeshKit's fixed
 GitHub wheel. Both public installations passed all five runtimes' owned
 launch/liveness/list/close checks and the official-SDK ACP stdio handshake on
 macOS/Python 3.12.12. These smoke checks do not submit model turns or establish
 hosted-TUI MCP delivery.
 
-The [successful publisher run, attempt 2](https://github.com/x0c/agent-session-control/actions/runs/41326644997)
-used the registered `x0c/agent-session-control` / `publish.yml` / `pypi` Trusted
+The [successful publisher run, attempt 2](https://github.com/x0c/seshctl/actions/runs/41326644997)
+used the registered `x0c/seshctl` / `publish.yml` / `pypi` Trusted
 Publisher. It resolved tag `v0.1.1` to commit
 `85721198e34e934703e4226e4e122b521548fe98`, checked transferred artifacts and
 published without rebuilding in the privileged job. Post-publication README,
 security-policy and receipt updates do not replace that immutable release tag.
-The [post-publication documentation matrix](https://github.com/x0c/agent-session-control/actions/runs/41328116573)
+The [post-publication documentation matrix](https://github.com/x0c/seshctl/actions/runs/41328116573)
 also passed all six macOS/Linux jobs. The source Skill still bootstraps from the
 verified GitHub wheel; its availability wording can be newer than the Skill bytes
 inside the immutable 0.1.1 archives. This wording refresh changes neither its
 workflow nor its description and adds no new native-selection evidence.
 
 The private local receipt and complete publication/CI/install diagnostics are
-retained under `~/.config/agent-session-control/acceptance/0.1.1-LqOoy6/`, including
+retained under `~/.config/seshctl/acceptance/0.1.1-LqOoy6/`, including
 `publication-receipt.json`. Temporary work directories are not the durable
 evidence source; the public run and download links above remain portable.
 
@@ -138,7 +138,7 @@ others.
 | Native turn settlement (login/quota-gated, spends quota) | gated | gated | gated | gated | gated | gated |
 | Per-session MCP launch channel | headless-verified | headless-verified | config-verified (1.19.5); live re-verification pending | refused (`unsupported`) | refused (`unsupported`) | refused (`unsupported`) |
 | Hosted TUI MCP delivery | pending host run | pending host run | pending host run | refused (`unsupported`) | refused (`unsupported`) | refused (`unsupported`) |
-| Native history observation (needs `history` extra) | via SessKit | via SessKit | via SessKit | via SessKit | via SessKit | via SessKit |
+| Native history observation (needs `history` extra) | via SeshKit | via SeshKit | via SeshKit | via SeshKit | via SeshKit | via SeshKit |
 | ACP serving over this runtime | yes | yes | yes | SDK/CLI only | SDK/CLI only | SDK/CLI only (`agy acp` native) |
 
 Native turns always need the runtime executable plus login/quota and
@@ -149,7 +149,7 @@ terminal backend lives with their owners (see `docs/ACP.md` and
 ## Lightweight launch-plan use (no backend required)
 
 ```python
-from agent_session_control import build_create_plan, build_resume_plan, runtime_profile
+from seshctl import build_create_plan, build_resume_plan, runtime_profile
 
 # Approval is never relaxed by default: auto_approve=False. Pass
 # auto_approve=True only when the host's explicit policy allows it.
@@ -248,9 +248,9 @@ side channel.
 ## Durable runs (foundation store)
 
 ```python
-from agent_session_control import RunStore
+from seshctl import RunStore
 
-store = RunStore()  # ~/.config/agent-session-control/control/runs.sqlite3
+store = RunStore()  # ~/.config/seshctl/control/runs.sqlite3
 record, created = store.create(
     "local-user",  # actor
     "request-key-1",  # immutable idempotency key
@@ -280,7 +280,7 @@ record, created = store.create(
 
 ## Direct controller use (SDK lifecycle)
 
-The controller port is `agent_session_control.models.SessionController`
+The controller port is `seshctl.models.SessionController`
 (`create`, `resume`, `start_turn`, `watch`, `wait`, `interrupt`,
 `close_session`, `list_sessions`, `load_history`). The production
 `LocalController` accepts an explicit `root`, `namespace`,
@@ -292,12 +292,12 @@ authoritative operation store per root/namespace.
 import asyncio
 import tempfile
 from pathlib import Path
-from agent_session_control.controller import LocalController
+from seshctl.controller import LocalController
 
 
 async def main() -> None:
     # Selected temp project + isolated control root: never a fixed /tmp path.
-    with tempfile.TemporaryDirectory(prefix="asc-sdk-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="seshctl-sdk-") as scratch:
         project = str(Path(scratch, "project"))
         Path(project).mkdir(parents=True, exist_ok=True)
         controller = LocalController(root=str(Path(scratch, "control")), namespace="demo")
@@ -330,21 +330,21 @@ end to end.
 
 ## JSON CLI
 
-The entry `agent-session-control = agent_session_control.cli:main` serves
-`python -m agent_session_control
+The entry `seshctl = seshctl.cli:main` serves
+`python -m seshctl
 describe|version|doctor|plan|session|run ...` with `{ok, data, error,
 meta}` envelopes and `--root`/`--namespace` for isolated use. ACP stdout
 stays protocol messages only; CLI envelopes never enter it.
 
 ```sh
-python -m agent_session_control version --json
-# {"ok": true, "data": {"package": "agent-session-control", "version": "0.1.5", ...}, "error": null, "meta": {...}}
+python -m seshctl version --json
+# {"ok": true, "data": {"package": "seshctl", "version": "0.1.5", ...}, "error": null, "meta": {...}}
 
-python -m agent_session_control plan create --runtime codex --cwd /tmp/demo-proj --json
+python -m seshctl plan create --runtime codex --cwd /tmp/demo-proj --json
 # {"ok": true, "data": {"dry_run": true, "status": "planned",
 #   "launch": {"argv": ["codex"], "cwd": "/tmp/demo-proj", "env_keys": []}}, ...}
 
-python -m agent_session_control session create --runtime codex --cwd /tmp/demo-proj \
+python -m seshctl session create --runtime codex --cwd /tmp/demo-proj \
   --dry-run --json --root /tmp/demo-control   # planned only; creates no state
 # {"ok": true, "data": {"dry_run": true, "status": "planned", "session": {...}}, ...}
 ```
@@ -365,7 +365,7 @@ control remains available, but serving a production ACP connection for
 those runtimes is refused before anything launches.
 
 ```sh
-python -m agent_session_control acp --runtime codex \
+python -m seshctl acp --runtime codex \
   --root /tmp/demo-control --namespace demo   # stdio: protocol messages only
 ```
 
@@ -376,10 +376,10 @@ bounded handshake ships in `examples/native_smoke.py`.
 ## Evidence correlation
 
 ```python
-from agent_session_control.correlation import build_result, correlate, wire_prompt
+from seshctl.correlation import build_result, correlate, wire_prompt
 
 wired = wire_prompt(run_id, "msg-1", brief)  # visible envelope; original brief verbatim inside
-observation = correlate(events, turns, run_id, baseline_seq)  # SessKit objects via public attributes
+observation = correlate(events, turns, run_id, baseline_seq)  # SeshKit objects via public attributes
 result = build_result(observation)  # acceptance stays "unverified"; usage None when absent
 ```
 
@@ -413,15 +413,15 @@ observation repeated by overlapping evidence ranges counts once
 
 ```sh
 VERSION=0.1.5
-BASE=https://github.com/x0c/agent-session-control/releases/download/v${VERSION}
-CASE="$(mktemp -d "${TMPDIR:-/tmp}/asc-consumer-XXXXXX")"
+BASE=https://github.com/x0c/seshctl/releases/download/v${VERSION}
+CASE="$(mktemp -d "${TMPDIR:-/tmp}/seshctl-consumer-XXXXXX")"
 python -m venv "${CASE}/consumer-venv" && "${CASE}/consumer-venv/bin/pip" install \
-  "agent-session-control[history,acp] @ ${BASE}/agent_session_control-${VERSION}-py3-none-any.whl"
+  "seshctl[history,acp] @ ${BASE}/seshctl-${VERSION}-py3-none-any.whl"
 "${CASE}/consumer-venv/bin/python" - <<'EOF'
 import tempfile
 from pathlib import Path
-from agent_session_control import RunStore, build_create_plan
-with tempfile.TemporaryDirectory(prefix="asc-consumer-doc-") as tmp:
+from seshctl import RunStore, build_create_plan
+with tempfile.TemporaryDirectory(prefix="seshctl-consumer-doc-") as tmp:
     print(build_create_plan("cursor", tmp).argv)
     print(RunStore(root=str(Path(tmp) / "control")).create("op", "k", {"t": 1}, {"execution": "queued"})[1])
 EOF

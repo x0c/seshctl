@@ -82,7 +82,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _version_gate() -> None:
-    import agent_session_control as asc
+    import seshctl as asc
 
     text = open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8").read()
     if f'version = "{EXPECTED_VERSION}"' not in text:
@@ -96,7 +96,7 @@ def _version_gate() -> None:
 
 
 def _skill_source_files() -> list[str]:
-    skill_dir = os.path.join(ROOT, "skills", "agent-session-control")
+    skill_dir = os.path.join(ROOT, "skills", "seshctl")
     out: list[str] = []
     for base, _dirs, files in os.walk(skill_dir):
         for name in sorted(files):
@@ -123,10 +123,10 @@ def _check_sdist(sdist: str) -> None:
         if EXPECTED_VERSION not in top:
             raise SystemExit(f"sdist top dir must carry version {EXPECTED_VERSION}: {top}")
         for rel in expected:
-            member = f"{top}/skills/agent-session-control/{rel}"
+            member = f"{top}/skills/seshctl/{rel}"
             if member not in names:
                 raise SystemExit(f"sdist missing packaged skill file {member}")
-            with open(os.path.join(ROOT, "skills", "agent-session-control", rel), "rb") as fh:
+            with open(os.path.join(ROOT, "skills", "seshctl", rel), "rb") as fh:
                 extracted = tf.extractfile(member)
                 if extracted is None or extracted.read() != fh.read():
                     raise SystemExit(f"sdist skill bytes differ for {member}")
@@ -170,14 +170,14 @@ def _check_wheel(wheel: str) -> None:
             raise SystemExit(f"wheel source skill incomplete: {expected}")
         if any(os.path.basename(p) == "evaluation.md" for p in expected):
             raise SystemExit(f"wheel assessment fixture must not ship: {expected}")
-        skill_prefix = "agent_session_control/skills/agent-session-control/"
+        skill_prefix = "seshctl/skills/seshctl/"
         if any(n.startswith(skill_prefix) and os.path.basename(n) == "evaluation.md" for n in names):
             raise SystemExit("wheel assessment fixture must not ship in wheel")
         for rel in expected:
-            member = "agent_session_control/skills/agent-session-control/" + rel.replace(os.sep, "/")
+            member = "seshctl/skills/seshctl/" + rel.replace(os.sep, "/")
             if member not in names:
                 raise SystemExit(f"wheel missing packaged skill file {member}")
-            with open(os.path.join(ROOT, "skills", "agent-session-control", rel), "rb") as fh:
+            with open(os.path.join(ROOT, "skills", "seshctl", rel), "rb") as fh:
                 if zf.read(member) != fh.read():
                     raise SystemExit(f"wheel skill bytes differ for {member}")
     print(":: wheel-metadata: ok (version, requires-python, extras, skill dir + bytes)", flush=True)
@@ -205,7 +205,7 @@ def _pip(venv_python: str, *targets: str) -> None:
 def _check_version_envelope(venv_python: str, tmp: str) -> None:
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     proc = subprocess.run(
-        [venv_python, "-m", "agent_session_control", "version"],
+        [venv_python, "-m", "seshctl", "version"],
         capture_output=True,
         text=True,
         cwd=tmp,
@@ -218,7 +218,7 @@ def _check_version_envelope(venv_python: str, tmp: str) -> None:
     if f'"version":"{EXPECTED_VERSION}"'.lower() not in proc.stdout.replace(" ", "").lower():
         raise SystemExit(f"installed version envelope must carry {EXPECTED_VERSION}: {proc.stdout[:500]}")
     probe = subprocess.run(
-        [venv_python, "-c", "import agent_session_control as a; print(a.__file__); print(a.__version__)"],
+        [venv_python, "-c", "import seshctl as a; print(a.__file__); print(a.__version__)"],
         capture_output=True,
         text=True,
         cwd=tmp,
@@ -249,8 +249,8 @@ def _check_installed_skill_bytes(venv_python: str, tmp: str, env: dict) -> None:
     if any(os.path.basename(p) == "evaluation.md" for p in expected):
         raise SystemExit(f"installed assessment fixture must not ship: {expected}")
     probe = (
-        "import agent_session_control as asc, os, pathlib;"
-        "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'agent-session-control');"
+        "import seshctl as asc, os, pathlib;"
+        "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'seshctl');"
         f"expected = {expected!r};"
         "assert 'SKILL.md' in expected, expected;"
         "assert 'references/mcp.md' in [p.replace(chr(92), '/') for p in expected], expected;"
@@ -267,11 +267,11 @@ def _check_installed_skill_bytes(venv_python: str, tmp: str, env: dict) -> None:
         raise SystemExit(f"installed skill listing failed: {proc.stderr[-1000:]}")
     for rel in expected:
         check = (
-            "import agent_session_control as asc, os;"
+            "import seshctl as asc, os;"
             f"rel = {rel!r};"
-            "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'agent-session-control');"
+            "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'seshctl');"
             "data = open(os.path.join(base, rel), 'rb').read();"
-            f"disk = {os.path.join(ROOT, 'skills', 'agent-session-control')!r};"
+            f"disk = {os.path.join(ROOT, 'skills', 'seshctl')!r};"
             "want = open(os.path.join(disk, rel), 'rb').read();"
             "assert data == want, rel;"
         )
@@ -281,7 +281,7 @@ def _check_installed_skill_bytes(venv_python: str, tmp: str, env: dict) -> None:
 
 
 def _clean_core_install(wheel: str) -> None:
-    with tempfile.TemporaryDirectory(prefix="asc-release-core-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="seshctl-release-core-") as tmp:
         venv_python = _venv_python(tmp)
         _pip(venv_python, _wheel_file_uri(wheel))
         _check_version_envelope(venv_python, tmp)
@@ -290,7 +290,7 @@ def _clean_core_install(wheel: str) -> None:
 
 def _clean_plain_pip_install(wheel: str) -> None:
     # Plain-pip path without uv (file:// URI must work on its own).
-    with tempfile.TemporaryDirectory(prefix="asc-release-plain-pip-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="seshctl-release-plain-pip-") as tmp:
         venv_python = _venv_python(tmp)
         uri = _wheel_file_uri(wheel)
         assert uri.startswith("file://"), uri
@@ -310,19 +310,19 @@ def _clean_plain_pip_install(wheel: str) -> None:
 
 
 def _clean_extra_install(wheel: str) -> None:
-    with tempfile.TemporaryDirectory(prefix="asc-release-extras-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="seshctl-release-extras-") as tmp:
         venv_python = _venv_python(tmp)
         _pip(
             venv_python,
-            f"agent-session-control[history,acp] @ {_wheel_file_uri(wheel)}",
+            f"seshctl[history,acp] @ {_wheel_file_uri(wheel)}",
         )
         run(
             "extra-imports",
             venv_python,
             "-c",
-            "import acp, agent_session_control.acp; "
-            "from agent_session_control.history import sesskit_available; "
-            "print('extras ok', sesskit_available())",
+            "import acp, seshctl.acp; "
+            "from seshctl.history import seshkit_available; "
+            "print('extras ok', seshkit_available())",
             cwd=tmp,
         )
         _check_version_envelope(venv_python, tmp)

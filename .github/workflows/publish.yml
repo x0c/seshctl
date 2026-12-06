@@ -84,7 +84,7 @@ jobs:
       # Pinned 2025-12-12 (actions/upload-artifact v6.0.0, node24; needs runner >=2.327.1).
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: asc-dist
+          name: seshctl-dist
           path: dist/*
           if-no-files-found: error
       - name: Keep GitHub wheel recipe until PyPI readback passes
@@ -108,7 +108,7 @@ jobs:
       # Pinned 2025-12-12 (actions/download-artifact v7.0.0, node24; needs runner >=2.327.1).
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: asc-dist
+          name: seshctl-dist
           path: dist
       - name: Validate downloaded artifact (tag/commit/version/digest)
         # All input via env: the tag never interpolates directly into `run`.

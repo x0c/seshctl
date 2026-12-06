@@ -1,9 +1,9 @@
 """Consumer control tests: create/send/observe/cancel/resume + durable restart.
 
-Uses only the installed ``agent_session_control`` public controller port
+Uses only the installed ``seshctl`` public controller port
 plus the public ``HostHooks.claim_native`` host-claim hook (the documented
 equivalent of Corral's managed-identity preparation). No Corral,
-SessKit-parsing, UI or vendor-SDK imports. stdlib unittest with
+SeshKit-parsing, UI or vendor-SDK imports. stdlib unittest with
 ``asyncio.run`` (no pytest plugin required); also runs under pytest.
 
 Test strategy (honest split, no fake compatibility):
@@ -39,11 +39,11 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
-from agent_session_control.controller import HostHooks, LocalController
-from agent_session_control.errors import ControlError
-from agent_session_control.runtime import BUILTIN_RUNTIME_IDS
+from seshctl.controller import HostHooks, LocalController
+from seshctl.errors import ControlError
+from seshctl.runtime import BUILTIN_RUNTIME_IDS
 
-RUNTIME = os.environ.get("ASC_CONSUMER_RUNTIME", "claude")
+RUNTIME = os.environ.get("SESHCTL_CONSUMER_RUNTIME", "claude")
 PROMPT = [{"type": "text", "text": "Reply with the single word ACK and stop."}]
 
 
@@ -163,7 +163,7 @@ class ProfileShim:
     composer_region = None
 
     def __init__(self, runtime_id: str):
-        from agent_session_control import runtime as rt
+        from seshctl import runtime as rt
 
         self.id = runtime_id
         self._mod = rt
@@ -187,7 +187,7 @@ class ProfileShim:
 
 
 def _fresh_scope():
-    tmp = tempfile.TemporaryDirectory(prefix="asc-consumer-ctl-")
+    tmp = tempfile.TemporaryDirectory(prefix="seshctl-consumer-ctl-")
     project = str(Path(tmp.name, "project").resolve())
     os.makedirs(project, exist_ok=True)
     root = str(Path(tmp.name, "control").resolve())
@@ -421,7 +421,7 @@ class NativeSmokeContractTests(unittest.TestCase):
         import importlib.util
 
         repo = Path(__file__).resolve().parents[1]
-        spec = importlib.util.spec_from_file_location("asc_native_smoke", str(repo / "examples" / "native_smoke.py"))
+        spec = importlib.util.spec_from_file_location("seshctl_native_smoke", str(repo / "examples" / "native_smoke.py"))
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -444,7 +444,7 @@ class NativeSmokeContractTests(unittest.TestCase):
         missing_final=False,
         final_status="closed",
     ):
-        from agent_session_control.errors import ControlError
+        from seshctl.errors import ControlError
 
         calls = {"lists": 0}
 
@@ -493,7 +493,7 @@ class NativeSmokeContractTests(unittest.TestCase):
     def _run_leg(self, smoke, fake_cls):
         from unittest import mock
 
-        import agent_session_control.controller as ctrl_mod
+        import seshctl.controller as ctrl_mod
 
         with mock.patch.object(ctrl_mod, "LocalController", fake_cls):
             with mock.patch.object(smoke.asyncio, "sleep", new=self._instant_sleep()):
@@ -512,8 +512,8 @@ class NativeSmokeContractTests(unittest.TestCase):
                 "pane_liveness_after_wait": "alive",
                 "closed": "closed",
                 "error": "boom: earlier failure",
-                "retained_root": "/tmp/asc-retained-test",
-                "control_root": "/tmp/asc-retained-test/control",
+                "retained_root": "/tmp/seshctl-retained-test",
+                "control_root": "/tmp/seshctl-retained-test/control",
                 "elapsed_s": 0.1,
             }
 
@@ -541,7 +541,7 @@ class NativeSmokeContractTests(unittest.TestCase):
         self.assertTrue(smoke._native_leg_failed({**base, "still_listed": False}))
         self.assertTrue(smoke._native_leg_failed({**base, "liveness": "dead"}))
         self.assertTrue(smoke._native_leg_failed({**base, "pane_liveness_after_wait": "unknown"}))
-        self.assertTrue(smoke._native_leg_failed({**base, "retained_root": "/tmp/asc-r"}))
+        self.assertTrue(smoke._native_leg_failed({**base, "retained_root": "/tmp/seshctl-r"}))
         skipped = {"runtime": "claude", "skipped": "executable not installed"}
         self.assertFalse(smoke._native_leg_failed(skipped))
 
@@ -607,7 +607,7 @@ class NativeSmokeContractTests(unittest.TestCase):
 
 class ConsumerAcpEntryTests(unittest.TestCase):
     def test_acp_adapter_present(self):
-        from agent_session_control import acp
+        from seshctl import acp
 
         self.assertTrue(hasattr(acp, "ControlAgent"))
 
@@ -618,7 +618,7 @@ class ConsumerAcpEntryTests(unittest.TestCase):
         env = dict(os.environ)
         env["PYTHONPATH"] = str(repo / "src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         proc = subprocess.run(
-            [sys.executable, "-m", "agent_session_control", "version"],
+            [sys.executable, "-m", "seshctl", "version"],
             capture_output=True,
             text=True,
             timeout=60,

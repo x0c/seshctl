@@ -6,7 +6,7 @@ registry, runtime plans and supervision paths run for real. ``mcp_profile``
 is a host-supplied runtime profile with a verified per-session MCP channel,
 as the contract allows hosts to supply.
 
-``CannedHistoryObserver`` returns one deterministic SessKit-shaped snapshot
+``CannedHistoryObserver`` returns one deterministic SeshKit-shaped snapshot
 (large assistant text, tool call/result/error, thinking) so baseline replay
 tests never depend on real native histories, logins or model quota.
 """
@@ -16,12 +16,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from agent_session_control.runtime import (
+from seshctl.runtime import (
     MCP_CHANNEL_ENV,
     RuntimeProfile,
 )
 
-MCP_ENV_VAR = "ASC_TEST_MCP_CONFIG"
+MCP_ENV_VAR = "SESHCTL_TEST_MCP_CONFIG"
 MCP_SECRET = "s3cr3t-mcp-token-not-a-real-credential"
 
 #: Registry marker the canned observer answers for; bound by the fixture, not
@@ -136,7 +136,7 @@ class UnstoppableTerminal(ScriptedTerminal):
 
 def _native(*, seq: int, type: str, **fields: Any) -> Any:
     """One genuine native activity event (frozen dataclass, like real histories)."""
-    from agent_session_control.history import ActivityEvent, Evidence
+    from seshctl.history import ActivityEvent, Evidence
 
     evidence = fields.pop("evidence", None) or Evidence(origin="native")
     return ActivityEvent(seq=seq, type=type, evidence=evidence, **fields)
@@ -144,14 +144,14 @@ def _native(*, seq: int, type: str, **fields: Any) -> Any:
 
 def _ok_result() -> Any:
     """Genuine native ok outcome (dataclass, losslessly projected to a dict)."""
-    from agent_session_control.history import Evidence, ToolResultOutcome
+    from seshctl.history import Evidence, ToolResultOutcome
 
     return ToolResultOutcome(status="ok", evidence=Evidence(origin="native"))
 
 
 def _native_error(*, kind: str, message: str) -> Any:
     """Genuine native error record (dataclass, never invented by the adapter)."""
-    from agent_session_control.history import AgentError, Evidence
+    from seshctl.history import AgentError, Evidence
 
     return AgentError(kind=kind, message=message, evidence=Evidence(origin="native"))
 
@@ -193,7 +193,7 @@ def canned_falsy_raw() -> dict:
 def canned_snapshot_events(large_text: str | None = None) -> tuple:
     """Deterministic native history: user, large assistant, tools, thinking.
 
-    Tool events are genuine SessKit dataclasses carrying raw input/output
+    Tool events are genuine SeshKit dataclasses carrying raw input/output
     payloads (including a raw-only call/result pair with no text) so replay
     and streaming tests prove full-fidelity delivery, not just text/status.
     """
@@ -298,7 +298,7 @@ class CannedHistoryObserver:
         return reader
 
     def observe(self, reader: Any, run_id: str, baseline_seq: int, events: dict, runtime: str = "") -> tuple:
-        from agent_session_control.history import ActivityObservation
+        from seshctl.history import ActivityObservation
 
         return ActivityObservation(recorded=False), False
 

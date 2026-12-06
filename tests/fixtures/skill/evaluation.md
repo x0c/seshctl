@@ -1,7 +1,7 @@
 # Selection and behavior cases
 
 Small realistic corpus for native fresh-context evaluation of the
-`agent-session-control` skill description. Positive cases need local
+`seshctl` skill description. Positive cases need local
 session control; nearby-negative cases look adjacent but must not use
 this skill's workflow. Tasks deliberately avoid naming the tool, the
 skill, or expected commands; the coordinator runs them in a native

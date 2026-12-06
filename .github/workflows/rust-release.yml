@@ -53,19 +53,19 @@ jobs:
           cargo test --workspace --all-features --locked
       - name: Build release binary
         run: |
-          cargo build --release --locked --target ${{ matrix.target }} -p asc-cli
+          cargo build --release --locked --target ${{ matrix.target }} -p seshctl-cli
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/agent-session-control dist/agent-session-control
-          tar -czf dist/agent-session-control-${{ matrix.target }}.tar.gz -C dist agent-session-control
-          rm dist/agent-session-control
+          cp target/${{ matrix.target }}/release/seshctl dist/seshctl
+          tar -czf dist/seshctl-${{ matrix.target }}.tar.gz -C dist seshctl
+          rm dist/seshctl
           git rev-parse HEAD > dist/source-commit.txt
-          (cd dist && shasum -a 256 agent-session-control-${{ matrix.target }}.tar.gz > SHA256SUMS)
+          (cd dist && shasum -a 256 seshctl-${{ matrix.target }}.tar.gz > SHA256SUMS)
       - name: Smoke test release binary
         run: |
-          ./target/${{ matrix.target }}/release/agent-session-control version --json
-          ./target/${{ matrix.target }}/release/agent-session-control describe --json > /dev/null
+          ./target/${{ matrix.target }}/release/seshctl version --json
+          ./target/${{ matrix.target }}/release/seshctl describe --json > /dev/null
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, node24
         with:
-          name: agent-session-control-${{ matrix.target }}
+          name: seshctl-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error

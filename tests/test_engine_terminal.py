@@ -20,8 +20,8 @@ import pytest
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
 
-from agent_session_control import terminal as terminal_module  # noqa: E402
-from agent_session_control.terminal import (  # noqa: E402
+from seshctl import terminal as terminal_module  # noqa: E402
+from seshctl.terminal import (  # noqa: E402
     ServerBinding,
     TmuxBackend,
     TmuxError,
@@ -60,7 +60,7 @@ def test_socket_identity_covers_root_and_namespace():
     long_b = socket_name_for("/tmp/r", "a" * 100 + "-2")
     assert long_a != long_b
     pane = pane_name_for("My NS", "Claude", "abcdef123456")
-    assert pane.startswith("asc-")
+    assert pane.startswith("seshctl-")
     assert " " not in pane and "/" not in pane
 
 
@@ -76,7 +76,7 @@ def test_server_binding_targets_the_host_socket_and_latency_budget(monkeypatch):
     backend = TmuxBackend("host", binding=ServerBinding(socket="host-server", call_timeout=1.5))
     monkeypatch.setattr(terminal_module.subprocess, "run", fake_run)
     assert backend.liveness("host-pane") == "alive"
-    assert seen["argv"][:3] == ["tmux", "-L", "host-server"], "the derived asc-* socket must be overridden"
+    assert seen["argv"][:3] == ["tmux", "-L", "host-server"], "the derived seshctl-* socket must be overridden"
     assert seen["timeout"] == 1.5
     assert backend.socket == "host-server"
 
@@ -324,7 +324,7 @@ def test_submit_text_refuses_claude_trust_dialog_before_any_byte(tmp_path):
     backend re-checks under the pane lock right before the paste.
     """
     backend = make_backend(tmp_path, namespace="dialog-refuse-a")
-    pane = "asc-dialog-claude-00000001"
+    pane = "seshctl-dialog-claude-00000001"
     backend.capture = lambda target: (
         " \u276f  No, exit\n   Yes, I trust this folder\n Enter to confirm \u00b7 Esc to cancel"
     )
@@ -344,10 +344,10 @@ def test_submit_text_refuses_claude_trust_dialog_before_any_byte(tmp_path):
 
 def test_submit_text_refuses_enter_when_dialog_appears_after_paste(tmp_path):
     """A dialog appearing between paste and Enter must not receive the Enter."""
-    from agent_session_control.terminal import InjectionResult
+    from seshctl.terminal import InjectionResult
 
     backend = make_backend(tmp_path, namespace="dialog-refuse-b")
-    pane = "asc-dialog-claude-00000002"
+    pane = "seshctl-dialog-claude-00000002"
     captures = {"count": 0}
 
     def fake_capture(target):
@@ -416,7 +416,7 @@ def test_close_refuses_foreign_panes(tmp_path):
     assert excinfo.value.code == "not_owned"
     # Prefix mimicry is not ownership proof either.
     with pytest.raises(TmuxError) as excinfo:
-        backend.close("asc-t99999-echo-deadbeef")
+        backend.close("seshctl-t99999-echo-deadbeef")
     assert excinfo.value.code == "not_owned"
 
 
@@ -638,7 +638,7 @@ def test_pane_input_lock_serializes_threads(tmp_path):
 @needs_tmux
 def test_server_binding_drives_an_existing_host_server(tmp_path):
     """Bind to a host-owned server: drive input/liveness, never adopt or kill panes."""
-    socket = f"asc-bind-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    socket = f"seshctl-bind-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     env = {**os.environ, "TMUX_TMPDIR": "/tmp"}
 
     def tmux(*args):
@@ -690,7 +690,7 @@ def test_server_binding_drives_an_existing_host_server(tmp_path):
 
 def test_socket_names_distinguish_case(tmp_path):
     """R6: case-distinct namespaces must never alias one server."""
-    from agent_session_control.terminal import socket_name_for
+    from seshctl.terminal import socket_name_for
 
     assert socket_name_for(str(tmp_path), "Review") != socket_name_for(str(tmp_path), "review")
     assert socket_name_for(str(tmp_path), "Review") == socket_name_for(str(tmp_path), "Review")
@@ -702,7 +702,7 @@ def test_registry_filenames_carry_socket_identity(tmp_path):
     first = make_backend(tmp_path, namespace="Review")
     second = make_backend(tmp_path, namespace="review")
     assert first.socket != second.socket
-    assert first.registry._path("asc-review-x-12345678") != second.registry._path("asc-review-x-12345678")
+    assert first.registry._path("seshctl-review-x-12345678") != second.registry._path("seshctl-review-x-12345678")
 
 
 @needs_tmux
@@ -754,12 +754,12 @@ def test_antigravity_disposable_tmux_composer_probe(tmp_path):
     import json
     from pathlib import Path
 
-    from agent_session_control.runtime import build_create_plan, composer_region
-    from agent_session_control.terminal import plain_text
+    from seshctl.runtime import build_create_plan, composer_region
+    from seshctl.terminal import plain_text
 
     proj = tmp_path / "proj"
     proj.mkdir()
-    (proj / ".sesskit-ignore").write_text("", encoding="utf-8")
+    (proj / ".seshkit-ignore").write_text("", encoding="utf-8")
 
     settings_path = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
     before_hash = hashlib.sha256(settings_path.read_bytes()).hexdigest() if settings_path.is_file() else None

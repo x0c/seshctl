@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from agent_session_control.errors import ControlError
-from agent_session_control.runtime import (
+from seshctl.errors import ControlError
+from seshctl.runtime import (
     LaunchPlan,
     RuntimeProfile,
     RuntimeRegistry,
@@ -250,10 +250,10 @@ def test_mcp_channel_rendering(tmp_path):
     document = json.loads(claude.argv[claude.argv.index("--mcp-config") + 1])
     # Secrets travel as process-env references, never inline on argv.
     assert document == {
-        "mcpServers": {"db": {"command": "/bin/echo", "args": ["--x"], "env": {"TOKEN": "${ASC_MCP_DB_TOKEN}"}}}
+        "mcpServers": {"db": {"command": "/bin/echo", "args": ["--x"], "env": {"TOKEN": "${SESHCTL_MCP_DB_TOKEN}"}}}
     }
     live_env = claude.to_dict(include_env=True)["env"]
-    assert live_env == {"ASC_MCP_DB_TOKEN": "SECRET-1"}
+    assert live_env == {"SESHCTL_MCP_DB_TOKEN": "SECRET-1"}
     assert "SECRET-1" not in repr(claude)
     assert "SECRET-1" not in json.dumps(claude.to_dict())
     assert "SECRET-1" not in json.dumps(claude.to_dict(include_env=True)["argv"])

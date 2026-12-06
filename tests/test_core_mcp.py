@@ -23,7 +23,7 @@ import uuid
 
 import pytest
 
-from agent_session_control.runtime import build_create_plan
+from seshctl.runtime import build_create_plan
 
 #: The test MCP fixture speaks MCP over stdio using only the standard
 #: library. It offers `echo` (returns caller input) and `read_allowlisted`
@@ -51,7 +51,7 @@ def main():
         method = msg.get("method", "")
         if method == "initialize":
             send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2024-11-05",
-                "capabilities": {"tools": {}}, "serverInfo": {"name": "asc-fixture", "version": "0.0.1"}}})
+                "capabilities": {"tools": {}}, "serverInfo": {"name": "seshctl-fixture", "version": "0.0.1"}}})
         elif method == "tools/list":
             send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [
                 {"name": "echo", "description": "echo back input",
@@ -167,7 +167,7 @@ def _fail_unless_echo(label, proc, marker):
 
 @pytest.fixture()
 def fixture_server(tmp_path):
-    path = tmp_path / "asc_mcp_fixture.py"
+    path = tmp_path / "seshctl_mcp_fixture.py"
     path.write_text(FIXTURE_SOURCE, encoding="utf-8")
     return str(path)
 
@@ -199,9 +199,9 @@ def test_fixture_reveals_only_allowlisted_key(tmp_path, fixture_server, nonce):
     (stdout and stderr) must never contain it, while the explicitly
     allowlisted value is returned verbatim.
     """
-    allow_key = f"ASC_ALLOW_{nonce}"
+    allow_key = f"SESHCTL_ALLOW_{nonce}"
     allow_value = f"allow-value-{nonce}"
-    ambient_key = f"ASC_UNRELATED_{nonce}"
+    ambient_key = f"SESHCTL_UNRELATED_{nonce}"
     ambient_secret = f"ambient-secret-{nonce}"
     env = dict(os.environ, **{allow_key: allow_value, ambient_key: ambient_secret})
     transcript = _stdio_call(
@@ -273,8 +273,8 @@ def test_live_argv_construction_never_bypasses_approvals(tmp_path):
     the live codex launch exactly: default plan (``auto_approve`` False)
     plus the shared argv helper that the live test launches.
     """
-    name = "asc-guard"
-    key = "ASC_GUARD_ENV"
+    name = "seshctl-guard"
+    key = "SESHCTL_GUARD_ENV"
     server = {
         "name": name,
         "command": sys.executable,
@@ -294,13 +294,13 @@ def test_live_argv_construction_never_bypasses_approvals(tmp_path):
 def test_claude_mcp_config_argv_reaches_fixture(tmp_path, fixture_server, nonce):
     _skip_unless_executable("claude")
     _check_login("claude", ["claude", "auth", "status"], lambda out: '"loggedIn": true' in out)
-    name = f"asc-rt-{nonce}"
-    key = f"ASC_RT_ENV_{nonce}"
+    name = f"seshctl-rt-{nonce}"
+    key = f"SESHCTL_RT_ENV_{nonce}"
     server = {"name": name, "command": sys.executable, "args": [fixture_server], "env": {key: f"secret-{nonce}"}}
     plan = build_create_plan("claude", str(tmp_path), mcp_servers=[server])
     document = plan.argv[plan.argv.index("--mcp-config") + 1]
     # The argv document references the secret; the value lives only in plan.env.
-    lookup = f"ASC_MCP_{name.upper().replace('-', '_')}_{key}"
+    lookup = f"SESHCTL_MCP_{name.upper().replace('-', '_')}_{key}"
     entry = json.loads(document)["mcpServers"][name]
     assert entry["env"] == {key: "${" + lookup + "}"}
     assert plan.to_dict(include_env=True)["env"][lookup] == f"secret-{nonce}"
@@ -323,8 +323,8 @@ def test_claude_mcp_config_argv_reaches_fixture(tmp_path, fixture_server, nonce)
 def test_codex_config_override_reaches_fixture(tmp_path, fixture_server, nonce):
     _skip_unless_executable("codex")
     _check_login("codex", ["codex", "login", "status"], lambda out: "logged in" in out.lower())
-    name = f"asc-rt-{nonce}"
-    key = f"ASC_RT_ENV_{nonce}"
+    name = f"seshctl-rt-{nonce}"
+    key = f"SESHCTL_RT_ENV_{nonce}"
     secret = f"secret-{nonce}"
     server = {
         "name": name,
@@ -360,7 +360,7 @@ def test_codex_config_override_reaches_fixture(tmp_path, fixture_server, nonce):
 def test_opencode_env_config_reaches_fixture(tmp_path, fixture_server, nonce):
     opencode = _skip_unless_executable("opencode")
     _check_login("opencode", [opencode, "auth", "list"], lambda out: "stored" in out.lower())
-    name = f"asc-rt-{nonce}"
+    name = f"seshctl-rt-{nonce}"
     server = {"name": name, "command": sys.executable, "args": [fixture_server], "env": {}}
     project = tmp_path / "proj"
     project.mkdir()

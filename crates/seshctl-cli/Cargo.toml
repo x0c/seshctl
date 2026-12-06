@@ -1,0 +1,19 @@
+[package]
+name = "seshctl-cli"
+description = "Standalone native JSON CLI for seshctl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "seshctl"
+path = "src/main.rs"
+
+[dependencies]
+seshctl-acp = { path = "../seshctl-acp" }
+seshctl-core = { path = "../seshctl-core" }
+clap.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

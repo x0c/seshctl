@@ -2,8 +2,8 @@
 """Separate exiting caller for production-default detached acceptance.
 
 Uses only production defaults (real RunStore, owned TmuxBackend, foundation
-registry, SessKit observer, default supervisor factories): no fixture hooks,
-no fixture factories, no ASC_TEST_FIXTURES. Submits one turn to an existing
+registry, SeshKit observer, default supervisor factories): no fixture hooks,
+no fixture factories, no SESHCTL_TEST_FIXTURES. Submits one turn to an existing
 session, prints the run id as JSON, and exits; the detached supervisor owns
 the run afterwards. Session creation and workspace-trust preparation stay
 with the calling operator (the test), which owns that directory choice.
@@ -18,7 +18,7 @@ import sys
 
 async def main() -> None:
     root, namespace, session_id, prompt, request_id = sys.argv[1:6]
-    from agent_session_control.controller import LocalController
+    from seshctl.controller import LocalController
 
     controller = LocalController(root=root, namespace=namespace)
     try:

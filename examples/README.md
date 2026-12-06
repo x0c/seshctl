@@ -1,7 +1,7 @@
 # Consumer examples
 
 Independent non-host consumers using only the installed public
-`agent_session_control` API.
+`seshctl` API.
 
 - [`basic_control.py`](basic_control.py): pure launch plans for all
   six runtimes plus captured CLI envelopes by default (free, offline).

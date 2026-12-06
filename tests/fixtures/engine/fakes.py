@@ -8,7 +8,7 @@
   process exit and a detached supervisor process can settle it.
 - :class:`ScriptBackend`: in-memory pane simulation recording submissions and
   interrupts; never touches tmux.
-- :class:`ScriptHistory`: SessKit-free scripted observation queue returning
+- :class:`ScriptHistory`: SeshKit-free scripted observation queue returning
   plain observation dicts shaped like :func:`history.correlate` output.
 - :class:`FileBackend` / :class:`FileHistory`: cross-process pane simulation
   over files under a root, for the detached-supervisor test.
@@ -457,7 +457,7 @@ class ScriptBackend:
     def submit_text(self, pane, text, composer_region=None, submit=True):
         node = self.panes[pane]
         if not node["alive"]:
-            from agent_session_control.terminal import TmuxError
+            from seshctl.terminal import TmuxError
 
             raise TmuxError("target_unavailable", "the pane is gone")
         if self.submit_hook is not None:
@@ -472,14 +472,14 @@ class ScriptBackend:
     def verify_alive_after_inject(self, pane):
         node = self.panes.get(pane)
         if node is None or not node["alive"]:
-            from agent_session_control.supervisor import UncertainDelivery
+            from seshctl.supervisor import UncertainDelivery
 
             raise UncertainDelivery("the pane died right after injection")
 
     def interrupt(self, pane, keys=("Escape",), gap=0):
         node = self.panes.get(pane)
         if node is None or not node["alive"]:
-            from agent_session_control.terminal import TmuxError
+            from seshctl.terminal import TmuxError
 
             raise TmuxError("target_unavailable", "no hosted pane to interrupt")
         self.interrupts.append((pane, tuple(keys)))
@@ -533,7 +533,7 @@ def script_observation(
 def write_claude_history(path, run_id, *, reply="ACK", message_id="initial", namespace=MARKER_NAMESPACE):
     """Write a minimal claude-format JSONL history holding one marked turn.
 
-    Tests that exercise the real SessKit reader path use this instead of
+    Tests that exercise the real SeshKit reader path use this instead of
     spending a real Claude turn: the user line carries the run-unique wire
     marker and the assistant line ends the turn.
     """
@@ -628,7 +628,7 @@ def script_hooks(
     resolve_path="fake-history",
 ):
     """Build SupervisorHooks over ScriptBackend + ScriptHistory."""
-    from agent_session_control.supervisor import CertainFailure, SupervisorHooks
+    from seshctl.supervisor import CertainFailure, SupervisorHooks
 
     backend = ScriptBackend()
     pane = backend.host((sys.executable, ECHO_AGENT), runtime=runtime)
@@ -729,7 +729,7 @@ class FileBackend:
 
     def verify_alive_after_inject(self, pane):
         if not os.path.exists(self._path(pane)):
-            from agent_session_control.supervisor import UncertainDelivery
+            from seshctl.supervisor import UncertainDelivery
 
             raise UncertainDelivery("the pane died right after injection")
 
@@ -863,7 +863,7 @@ class McpEchoProfile(EchoProfile):
         plan = super().build_create_plan(cwd, model=model, auto_approve=auto_approve)
         servers = list(mcp_servers or ())
         if servers:
-            plan.env["ASC_MCP_SERVERS"] = _json.dumps(servers, ensure_ascii=False)
+            plan.env["SESHCTL_MCP_SERVERS"] = _json.dumps(servers, ensure_ascii=False)
         return plan
 
 
@@ -891,7 +891,7 @@ def certain_reject_file_hooks_factory(root: str, namespace: str = "default"):
     """
     import dataclasses
 
-    from agent_session_control.supervisor import CertainFailure
+    from seshctl.supervisor import CertainFailure
 
     def refuse(ref, text):
         raise CertainFailure("startup_dialog", "the pane shows a startup dialog; refusing input")
@@ -903,8 +903,8 @@ def file_hooks_factory(root: str, namespace: str):
     """Hooks factory for the detached-supervisor test (importable cross-process)."""
     import sqlite3 as _sqlite3
 
-    from agent_session_control.controller import sessions_filename
-    from agent_session_control.supervisor import SupervisorHooks
+    from seshctl.controller import sessions_filename
+    from seshctl.supervisor import SupervisorHooks
 
     backend = FileBackend(root)
     history = FileHistory(root)
@@ -918,7 +918,7 @@ def file_hooks_factory(root: str, namespace: str):
         finally:
             conn.close()
         if row is None:
-            from agent_session_control.supervisor import TargetError
+            from seshctl.supervisor import TargetError
 
             raise TargetError("not_found", f"unknown session: {session_ref}")
         return dict(row)

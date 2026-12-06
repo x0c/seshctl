@@ -1,4 +1,4 @@
-"""Engine supervisor tests: fake observer/backend, no tmux, no SessKit.
+"""Engine supervisor tests: fake observer/backend, no tmux, no SeshKit.
 
 Covers dispatch-once semantics, idempotent create/conflicting payloads,
 crash recovery without replay, missing-history and generation-reset bounds,
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(_HERE, "fixtures", "engine"))
 
 import fakes  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control.supervisor import (  # noqa: E402
+from seshctl.supervisor import (  # noqa: E402
     SupervisorRunner,
     file_lock,
     lock_held,
@@ -92,7 +92,7 @@ def test_repeated_create_returns_same_run_and_conflict_on_changed_payload(tmp_pa
 
 
 def test_certain_submit_failure_rejects_without_retry(tmp_path):
-    from agent_session_control.supervisor import CertainFailure
+    from seshctl.supervisor import CertainFailure
 
     store = fakes.MemoryStore(str(tmp_path))
     run_id, _ = make_run(store)
@@ -110,7 +110,7 @@ def test_certain_submit_failure_rejects_without_retry(tmp_path):
 
 
 def test_uncertain_submit_becomes_unknown_and_is_never_replayed(tmp_path):
-    from agent_session_control.supervisor import UncertainDelivery
+    from seshctl.supervisor import UncertainDelivery
 
     store = fakes.MemoryStore(str(tmp_path))
     run_id, _ = make_run(store)
@@ -179,16 +179,16 @@ def test_generation_reset_becomes_unknown(tmp_path):
 def test_cold_reader_materialization_settles_completed(tmp_path):
     """Regression: a cold-opened reader's first poll is a materialization.
 
-    SessKit readers opened without a cursor always report ``reset=True`` with
+    SeshKit readers opened without a cursor always report ``reset=True`` with
     generation "1" on their first poll: that is the initial materialization
     of the bound history, not a replacement. A real run bound by marker
     evidence used to die with history_reset 60ms after input; through the
     real reader it must correlate the marker and settle completed.
     """
-    from agent_session_control.history import HistoryObserver, sesskit_available
+    from seshctl.history import HistoryObserver, seshkit_available
 
-    if not sesskit_available():
-        pytest.skip("native sesskit CLI is required for real reader observation")
+    if not seshkit_available():
+        pytest.skip("native seshkit CLI is required for real reader observation")
 
     store = fakes.MemoryStore(str(tmp_path))
     spec = {
@@ -347,7 +347,7 @@ def test_file_lock_is_cross_process(tmp_path):
     env = dict(os.environ)
     env["PYTHONPATH"] = src_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     child_script = (
-        "from agent_session_control.supervisor import file_lock\n"
+        "from seshctl.supervisor import file_lock\n"
         "import time\n"
         "with file_lock(r'''" + root + "''', 'shared-identity', blocking=True) as owned:\n"
         "    assert owned\n"
@@ -410,7 +410,7 @@ def test_unbound_run_gives_up_bounded_without_resend(tmp_path):
 
 
 def test_queued_run_expires_failed_not_rejected(tmp_path):
-    from agent_session_control.supervisor import file_lock
+    from seshctl.supervisor import file_lock
 
     store = fakes.MemoryStore(str(tmp_path))
     spec = {
@@ -639,7 +639,7 @@ def test_wait_for_target_processes_queued_interrupt(tmp_path):
         # Enqueue interrupt right before run_supervisor waits behind target lock.
         # Simulate arrival while already in _wait_for_target by enqueuing inside a
         # custom sleep or running enqueue before _wait_for_target is called directly.
-        from agent_session_control.supervisor import _wait_for_target
+        from seshctl.supervisor import _wait_for_target
 
         store.enqueue(run_id, "tester", "m-cancel", {"action": "interrupt"}, store.get(run_id)["version"])
         rc = _wait_for_target(store, run_id, "ses_locked", hooks, {"settle_quiet": 0, "history_wait": 10})

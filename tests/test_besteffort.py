@@ -18,12 +18,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from agent_session_control import besteffort  # noqa: E402
-from agent_session_control import runtime as runtime_mod
-from agent_session_control.besteffort import create_session_best_effort  # noqa: E402
-from agent_session_control.cli import cmd_session_create  # noqa: E402
-from agent_session_control.errors import ControlError, unavailable  # noqa: E402
-from agent_session_control.models import RunResult, SessionHandle  # noqa: E402
+from seshctl import besteffort  # noqa: E402
+from seshctl import runtime as runtime_mod
+from seshctl.besteffort import create_session_best_effort  # noqa: E402
+from seshctl.cli import cmd_session_create  # noqa: E402
+from seshctl.errors import ControlError, unavailable  # noqa: E402
+from seshctl.models import RunResult, SessionHandle  # noqa: E402
 
 
 def launch_failed() -> ControlError:

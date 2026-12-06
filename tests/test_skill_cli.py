@@ -42,7 +42,7 @@ def src_env(tmp_path: Path) -> dict:
 
 def run_src(*argv: str, tmp_path: Path, stdin_text: str | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "agent_session_control", *argv],
+        [sys.executable, "-m", "seshctl", *argv],
         capture_output=True,
         text=True,
         input=stdin_text,
@@ -59,7 +59,7 @@ def body(proc: subprocess.CompletedProcess) -> dict:
 
 def test_source_identity_matches_checkout(tmp_path: Path) -> None:
     proc = subprocess.run(
-        [sys.executable, "-c", "import agent_session_control as a; print(a.__file__); print(a.__version__)"],
+        [sys.executable, "-c", "import seshctl as a; print(a.__file__); print(a.__version__)"],
         capture_output=True,
         text=True,
         cwd=str(REPO),
@@ -78,14 +78,14 @@ def test_version_envelope_and_readback(tmp_path: Path) -> None:
     data = body(proc)
     assert set(data) == {"ok", "data", "error", "meta"}
     assert data["ok"] is True and data["error"] is None
-    assert data["data"]["package"] == "agent-session-control"
+    assert data["data"]["package"] == "seshctl"
     assert data["data"]["version"] == intended_version()
     assert data["data"]["python"].startswith("3.")
-    assert data["meta"]["package"] == "agent-session-control"
+    assert data["meta"]["package"] == "seshctl"
 
 
 def test_describe_matches_live_parser(tmp_path: Path) -> None:
-    from agent_session_control import cli as cli_mod
+    from seshctl import cli as cli_mod
 
     proc = run_src("describe", "--json", tmp_path=tmp_path)
     assert proc.returncode == 0
@@ -345,12 +345,12 @@ def test_mcp_file_preparation_without_literals(tmp_path: Path, monkeypatch) -> N
     travels environment → file → CLI with no literal in any argv or
     output; only keys are reported. Identical handling to the
     allowlisted fixture value."""
-    monkeypatch.setenv("ASC_SKILL_TEST_TOKEN", SYNTHETIC_SECRET)
+    monkeypatch.setenv("SESHCTL_SKILL_TEST_TOKEN", SYNTHETIC_SECRET)
     proj = tmp_path / "proj"
     proj.mkdir()
     root = tmp_path / "root"
     root.mkdir()
-    resolved = os.environ["ASC_SKILL_TEST_TOKEN"]
+    resolved = os.environ["SESHCTL_SKILL_TEST_TOKEN"]
     secret_file = root / "mcp.json"
     secret_file.write_text(
         json.dumps([{"name": "fx", "command": "/usr/bin/true", "args": [], "env": {"TOKEN": resolved}}]),
@@ -471,7 +471,7 @@ def test_failure_envelope_and_stdout_separation(tmp_path: Path) -> None:
     assert data["error"]["code"] == "usage_error"
 
     direct = subprocess.run(
-        [sys.executable, "-m", "agent_session_control", "version", "--json"],
+        [sys.executable, "-m", "seshctl", "version", "--json"],
         capture_output=True,
         text=True,
         cwd=str(REPO),
@@ -577,13 +577,13 @@ def test_wait_timeout_error_carries_events_recovery() -> None:
     """wait_timeout 的 next_commands 指向同一 run 的 run events（单测装饰逻辑）。"""
     from types import SimpleNamespace
 
-    from agent_session_control.cli import _decorate_error
-    from agent_session_control.errors import ControlError
+    from seshctl.cli import _decorate_error
+    from seshctl.errors import ControlError
 
-    args = SimpleNamespace(command_name="run wait", run_id="run_x", root="/tmp/asc-demo", namespace="demo")
+    args = SimpleNamespace(command_name="run wait", run_id="run_x", root="/tmp/seshctl-demo", namespace="demo")
     exc = _decorate_error(ControlError("wait_timeout", "the wait deadline passed", 6), args)
     joined = " ".join(exc.next_commands)
-    assert "run events" in joined and "run_x" in joined and "/tmp/asc-demo" in joined
+    assert "run events" in joined and "run_x" in joined and "/tmp/seshctl-demo" in joined
 
 
 def test_help_mirrors_risk_and_examples(tmp_path: Path) -> None:

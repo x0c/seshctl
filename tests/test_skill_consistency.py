@@ -20,7 +20,7 @@ REPO = Path(__file__).parent.parent
 SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
-SKILL_DIR = REPO / "skills" / "agent-session-control"
+SKILL_DIR = REPO / "skills" / "seshctl"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 MCP_MD = SKILL_DIR / "references" / "mcp.md"
 EVAL_MD = REPO / "tests" / "fixtures" / "skill" / "evaluation.md"
@@ -69,7 +69,7 @@ def _describe_objects() -> list[dict]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     proc = subprocess.run(
-        [sys.executable, "-m", "agent_session_control", "describe", "--json"],
+        [sys.executable, "-m", "seshctl", "describe", "--json"],
         capture_output=True,
         text=True,
         cwd=str(REPO),
@@ -86,7 +86,7 @@ def _describe_params(command: str) -> list[str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     proc = subprocess.run(
-        [sys.executable, "-m", "agent_session_control", "describe", "--command", command, "--json"],
+        [sys.executable, "-m", "seshctl", "describe", "--command", command, "--json"],
         capture_output=True,
         text=True,
         cwd=str(REPO),
@@ -102,7 +102,7 @@ def test_skill_source_and_frontmatter() -> None:
     assert SKILL_MD.is_file()
     text = _read_skill()
     fm = _frontmatter(text)
-    assert fm.get("name") == "agent-session-control"
+    assert fm.get("name") == "seshctl"
     desc = fm.get("description", "")
     assert len(desc) >= 20 and len(desc) <= 1024
     assert "<" not in desc and ">" not in desc
@@ -164,7 +164,7 @@ def test_mcp_file_channel_matches_live_help() -> None:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     proc = subprocess.run(
-        [sys.executable, "-m", "agent_session_control", "session", "create", "--help"],
+        [sys.executable, "-m", "seshctl", "session", "create", "--help"],
         capture_output=True,
         text=True,
         cwd=str(REPO),
@@ -188,11 +188,11 @@ def test_bootstrap_venv_entry_direct() -> None:
     assert pip_lines, "install block must exist"
     assert all("-m pip" in line for line in pip_lines), "every install goes through python -m pip"
     assert "$VENV/bin/python" in text
-    bind = 'ABS="$VENV/bin/agent-session-control"'
+    bind = 'ABS="$VENV/bin/seshctl"'
     assert bind in text
     assert 'test -x "$ABS"' in text
     bootstrap = text.split("If the CLI is missing")[1]
-    assert "command -v agent-session-control" not in bootstrap
+    assert "command -v seshctl" not in bootstrap
     first_install = text.index("-m pip install")
     abs_bind = text.index(bind)
     readback = text.index('"$ABS" version --json', abs_bind)

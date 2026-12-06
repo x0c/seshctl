@@ -33,8 +33,8 @@ from real_helpers import (  # noqa: E402  # pyrefly: ignore[missing-import]
     stdio_mcp_servers,
 )
 
-from agent_session_control.acp import ControlAgent  # noqa: E402
-from agent_session_control.controller import LocalController  # noqa: E402
+from seshctl.acp import ControlAgent  # noqa: E402
+from seshctl.controller import LocalController  # noqa: E402
 
 
 def make_real(tmp_path: Path, **kwargs: Any) -> tuple[LocalController, ScriptedTerminal]:
@@ -136,7 +136,7 @@ def test_real_start_accepts_interrupt_delivers_wait_timeout_honest(tmp_path: Pat
         await controller.interrupt(run_id, actor="acp-test")
         queued = [m for m in controller.run_store.messages(run_id) if m.get("action") == "interrupt"]
         assert queued, "interrupt message must be durably recorded"
-        from agent_session_control.errors import ControlError
+        from seshctl.errors import ControlError
 
         with pytest.raises(ControlError) as exc:
             await controller.wait(run_id, timeout=0.2)

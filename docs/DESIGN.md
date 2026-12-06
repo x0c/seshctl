@@ -13,7 +13,7 @@ External applications can independently generate native launch/resume plans, con
 ## Ownership and references
 
 - This library owns generic launch/input/lifecycle mechanisms, controlled execution identity, operation storage, idempotency, locks, supervision, typed control events and operation-to-native-evidence correlation.
-- SessKit owns native-history discovery, parsing, activity projections, incremental reading and native outcome evidence. Its types/readers are consumed, not copied or reinterpreted.
+- SeshKit owns native-history discovery, parsing, activity projections, incremental reading and native outcome evidence. Its types/readers are consumed, not copied or reinterpreted.
 - Hosts own target/task selection, handoff prompt contents, global defaults, managed claim/plugin installation, authentication policy, UI, layout, notifications and transport. Hooks/ports carry host-specific integration without reverse dependencies.
 - ACP is an optional outward-facing protocol adapter over the same controller. It must not become a second execution engine. Adopting the official Python ACP SDK's stdio framing, interfaces and reference examples is preferred; do not copy another project's workflow engine.
 - The existing terminal controller, runtime adapters, input transaction, durable store and correlation implementation in the extraction source are the reference. Preserve source attribution/license where code is adapted. A generic upstream module must not import the extraction source.
@@ -54,9 +54,9 @@ preparation; extraction never moves UI code here.
 
 | Area | Files | Depends on |
 |---|---|---|
-| core | `pyproject.toml`, `uv.lock`, `README*`, `src/agent_session_control/{__init__,models,errors,runtime,store,correlation}.py`, `tests/test_core*.py`, `scripts/check.py`, `docs/INTEGRATION.md` | Contract only |
-| engine | `src/agent_session_control/{controller,terminal,history,supervisor}.py`, `tests/test_engine*.py`, `tests/fixtures/engine/`, `docs/BACKENDS.md` | Core API in contract; use isolated ports/fakes |
-| acp | `src/agent_session_control/{acp,cli,__main__}.py`, `tests/test_acp*.py`, `tests/fixtures/acp/`, `docs/ACP.md` | Controller port in contract, official SDK/released schema; no manifest edits |
+| core | `pyproject.toml`, `uv.lock`, `README*`, `src/seshctl/{__init__,models,errors,runtime,store,correlation}.py`, `tests/test_core*.py`, `scripts/check.py`, `docs/INTEGRATION.md` | Contract only |
+| engine | `src/seshctl/{controller,terminal,history,supervisor}.py`, `tests/test_engine*.py`, `tests/fixtures/engine/`, `docs/BACKENDS.md` | Core API in contract; use isolated ports/fakes |
+| acp | `src/seshctl/{acp,cli,__main__}.py`, `tests/test_acp*.py`, `tests/fixtures/acp/`, `docs/ACP.md` | Controller port in contract, official SDK/released schema; no manifest edits |
 | host integration | Host-side non-UI `control*.py`, bounded `runtime/*` changes, host dependency/install/lock plumbing, dedicated integration tests, `examples/`, `tests/test_consumer*.py` | Core contract and engine port |
 
 ## Independent-product hardening

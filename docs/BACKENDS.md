@@ -2,12 +2,12 @@
 
 Status: engine implementation revised per Pi reliability review (R3–R8) and
 acceptance-2 corrections, 2026-10-30. This records the extracted
-runtime/terminal mechanisms, host injection hooks, SessKit observation,
+runtime/terminal mechanisms, host injection hooks, SeshKit observation,
 process/input ownership, persistent supervision, cancellation evidence and
 tested per-runtime limits. No runtime or platform coverage is claimed beyond
 the evidence in the last section. Tests never attach to, stop or mutate
 existing user sessions. Native history interpretation remains owned by
-SessKit.
+SeshKit.
 
 ## Supported CLI versions
 
@@ -23,7 +23,7 @@ plans.
 | Module | Owns |
 |---|---|
 | `terminal.py` | Owned tmux hosting on root+namespace sockets, launch-instance identity, private per-session env rendezvous (never `-e` argv), verified paste/submit, readiness, runtime interrupt sequences, pane liveness, input locks. Stdlib only. |
-| `history.py` | Thin typed wrappers over the sole shared correlation implementation plus stdlib CLI adaptation over the standalone `sesskit` binary (`read-history --view activity`, `list`, `read-history`). Zero Python `sesskit` package dependency, no raw native parser, no duplicated correlation algorithm. |
+| `history.py` | Thin typed wrappers over the sole shared correlation implementation plus stdlib CLI adaptation over the standalone `seshkit` binary (`read-history --view activity`, `list`, `read-history`). Zero Python `seshkit` package dependency, no raw native parser, no duplicated correlation algorithm. |
 | `supervisor.py` | Generic per-run supervision (admit, deliver once, observe, settle) over injected `SupervisorHooks`; run/target file locks; crash recovery without replay; detached entry. Usable by `LocalController` and by the existing host. |
 | `controller.py` | Production `LocalController` implementing the `SessionController` port; durable session registry; exact native binding; plan/host/submit/wait/interrupt/close/detach; shared hook builder used in-process and detached. |
 
@@ -40,13 +40,13 @@ behind:
   handling, viewer registries and navigation state were not carried over.
 - `supervisor.py`: `control_worker.py` `Supervisor` (admission with
   queue/steer/reject, dispatch-once with certain-rejected vs
-  uncertain-unknown, SessKit correlation loop, native-settles-at-once vs
+  uncertain-unknown, SeshKit correlation loop, native-settles-at-once vs
   inferred-settles-after-quiet, mixed-attribution honesty, crash recovery
   that never retypes) and `control_store.py`/`control.py` (run/target locks,
   idempotency, audit).
 - `history.py`: thin wrappers over foundation `correlation` (sole
   implementation of marker/wire/own/compact/correlate/result); stdlib
-  subprocess invocation of the standalone native `sesskit` CLI on `PATH`.
+  subprocess invocation of the standalone native `seshkit` CLI on `PATH`.
 - `controller.py`: `remote/sessions.py` (readiness gates, verified submit,
   post-inject liveness, interrupt sequences, resume/host flows,
   composer/draft guards) reduced to hook calls; composer-navigation restore,
@@ -100,7 +100,7 @@ only from persistent `mcp_config.json` files (`~/.gemini/config/mcp_config.json`
 `.agents/mcp_config.json`), so `antigravity` declares `MCP_CHANNEL_UNSUPPORTED`.
 First launch in an untrusted workspace presents a keyboard-owning prompt whose
 footer reads `↑/↓ Navigate · enter Confirm`, caught by `blocked_input_cause`.
-`agy acp` exists natively on the `agy` CLI, whereas `agent-session-control acp`
+`agy acp` exists natively on the `agy` CLI, whereas `seshctl acp`
 requires per-session stdio MCP injection and refuses `antigravity` before
 serving.
 
@@ -112,7 +112,7 @@ instead of keeping a second implementation, without this library taking
 ownership of that server:
 
 - `socket` addresses the host's existing server rather than the derived
-  `asc-*` one, and is the stable identity hashed into pane lock files, so
+  `seshctl-*` one, and is the stable identity hashed into pane lock files, so
   every host process passes the same name;
 - `call_timeout` lets an interactive host keep its own latency budget (a
   keystroke path cannot wait the 10 s supervised-run default);
@@ -157,7 +157,7 @@ stable code instead of guessing:
   `on_busy="steer"` up front for the same profiles.
 - `open_observation(binding) -> handle` / `poll_observation(handle, run_id,
   baseline_seq) -> (observation, reset, state)` /
-  `close_observation(handle)`: SessKit reader lifecycle. Exactly one reader
+  `close_observation(handle)`: SeshKit reader lifecycle. Exactly one reader
   and cursor live per handle; polls are incremental, teardown closes it.
   `reset=True` with established attribution means the native history was
   replaced and the run becomes unknown. Hosts own this lifecycle, so
@@ -193,16 +193,16 @@ implement `SupervisorHooks` with the host's terminal/observer and call
 itself (sole ownership stays at the entry); host entry points must not
 re-enter it either.
 
-## SessKit observation
+## SeshKit observation
 
-Uses only the standalone native `sesskit` CLI executable (`>=0.3.20` on `PATH`
-or `SESSKIT_BIN`; zero Python `sesskit` wheel dependency): `sesskit read-history
---view activity` (`sesskit.activity/v1`) for ordered typed events, turn ranges,
+Uses only the standalone native `seshkit` CLI executable (`>=0.3.20` on `PATH`
+or `SESHKIT_BIN`; zero Python `seshkit` wheel dependency): `seshkit read-history
+--view activity` (`seshkit.activity/v1`) for ordered typed events, turn ranges,
 native-versus-inferred outcomes, structured errors, tool results, usage, and
 question interactions across all six controlled runtimes (`claude`, `codex`,
-`opencode`, `cursor`, `pi`, `antigravity`); `sesskit list --runtime <id>
+`opencode`, `cursor`, `pi`, `antigravity`); `seshkit list --runtime <id>
 --include-missing-cwd --fields ...` for exact-id and cwd-bounded candidate
-discovery; and `sesskit read-history` for marker-evidence user prompts.
+discovery; and `seshkit read-history` for marker-evidence user prompts.
 Load states `available`/`empty` are usable; missing/unreadable/unsupported
 histories raise `HistoryError` and the run stays unknown. The stateful native
 reader checks file/WAL/companion metadata first so unchanged polls spawn zero
@@ -231,7 +231,7 @@ applies the bound). No second projection algorithm lives in the engine.
 ## Ownership, durability and cancellation
 
 - One tmux server socket per control root and exact namespace
-  (`asc-<short>-<hash12>` over root + case-sensitive namespace); pane names
+  (`seshctl-<short>-<hash12>` over root + case-sensitive namespace); pane names
   are handles only. Pane records (`panes/<socket>-<pane>.json`) persist the
   socket, namespace, root, runtime, ident and the live `(pane_id, pane_pid)`
   instance. Reuse and close verify the current instance against the record:
@@ -344,7 +344,7 @@ applies the bound). No second projection algorithm lives in the engine.
 - History: marker positions incl. long briefs, baseline exclusion,
   quoted-marker exclusion, mixed detection, result counts, native
   stop-reason carriage without invention, projection-delegation shims, plus
-  a real `derive_turns` correlation on synthetic SessKit models (`tests/
+  a real `derive_turns` correlation on synthetic SeshKit models (`tests/
   test_engine_history.py`, 13 tests).
 - Controller port: frozen-handle persistence, verbatim caller paths,
   unknown/blank resume refusal, live reuse without forking, dead-pane
@@ -360,7 +360,7 @@ applies the bound). No second projection algorithm lives in the engine.
   test_engine_controller.py`, 36 tests).
 - Real native proof (`tests/test_engine_native.py`): production-default
   detached codex turn from a separate exiting caller — submitted, bound by
-  marker evidence to the exact native thread, observed through SessKit, and
+  marker evidence to the exact native thread, observed through SeshKit, and
   settled `completed` with native finality and the returned `PONG`.
 - Gates on engine files: `ruff check`, `ruff format --check` and `pyrefly
   check` are clean; owned pytest files pass warning-clean (`-W error`).

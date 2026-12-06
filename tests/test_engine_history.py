@@ -1,8 +1,8 @@
-"""Engine history tests: pure correlation plus native SessKit CLI observation.
+"""Engine history tests: pure correlation plus native SeshKit CLI observation.
 
 Pure-function tests (markers, wire prompts, correlation, results, synthetic
-models) always run. Fixture tests exercising the standalone ``sesskit`` CLI
-run whenever ``sesskit`` is available on ``PATH`` or ``SESSKIT_BIN``; they
+models) always run. Fixture tests exercising the standalone ``seshkit`` CLI
+run whenever ``seshkit`` is available on ``PATH`` or ``SESHKIT_BIN``; they
 use synthetic temporary histories across all six controlled runtimes, never
 real user histories.
 """
@@ -24,11 +24,11 @@ sys.path.insert(0, os.path.join(_HERE, "fixtures", "engine"))
 
 import fakes  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control import history as H  # noqa: E402
+from seshctl import history as H  # noqa: E402
 
-needs_native_sesskit = pytest.mark.skipif(
-    not H.sesskit_available(),
-    reason="standalone native sesskit CLI is not installed on PATH or SESSKIT_BIN",
+needs_native_seshkit = pytest.mark.skipif(
+    not H.seshkit_available(),
+    reason="standalone native seshkit CLI is not installed on PATH or SESHKIT_BIN",
 )
 
 
@@ -70,7 +70,7 @@ def _turn(
 
 
 def test_marker_round_trip_and_positions() -> None:
-    from agent_session_control.history import DEFAULT_NAMESPACE
+    from seshctl.history import DEFAULT_NAMESPACE
 
     run, msg = "run_abc123", "initial"
     marker = H.make_marker(run, msg)
@@ -89,7 +89,7 @@ def test_marker_round_trip_and_positions() -> None:
 
 
 def test_wire_prompt_keeps_brief_first() -> None:
-    from agent_session_control.history import DEFAULT_NAMESPACE
+    from seshctl.history import DEFAULT_NAMESPACE
 
     wired = H.wire_prompt("run_abc123", "m1", "do the repair")
     assert wired.startswith("do the repair")
@@ -190,9 +190,9 @@ def test_history_observer_reports_missing_history() -> None:
     assert excinfo.value.code == "history_unavailable"
 
 
-def test_history_observer_reports_missing_sesskit_executable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("SESSKIT_BIN", "")
-    assert H.sesskit_available() is False
+def test_history_observer_reports_missing_seshkit_executable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("SESHKIT_BIN", "")
+    assert H.seshkit_available() is False
     fixture = tmp_path / "session.jsonl"
     fakes.write_claude_history(fixture, "run_abc123def4567890abc123def4567890")
     observer = H.HistoryObserver(runtime="claude")
@@ -237,7 +237,7 @@ def test_observe_reports_reset_with_accumulated_events() -> None:
     assert observation.message_ids == []
 
 
-@needs_native_sesskit
+@needs_native_seshkit
 def test_observe_consumes_cold_reader_materialization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Cold reader's first poll is a materialization, and idle polls spawn zero subprocesses."""
     observer = H.HistoryObserver(runtime="claude")
@@ -256,16 +256,16 @@ def test_observe_consumes_cold_reader_materialization(tmp_path: Path, monkeypatc
 
     # Steady state: unchanged file polls clean with zero subprocesses.
     def _forbid_cli(*_args: object, **_kwargs: object) -> dict:
-        raise AssertionError("unchanged native history poll must not invoke sesskit subprocess")
+        raise AssertionError("unchanged native history poll must not invoke seshkit subprocess")
 
-    monkeypatch.setattr(H, "_run_sesskit_json", _forbid_cli)
+    monkeypatch.setattr(H, "_run_seshkit_json", _forbid_cli)
     observation2, reset2 = observer.observe(reader, run, -1, events, "claude")
     assert reset2 is False
     assert observation2.recorded is True
     assert observation2.outcome == "completed"
 
 
-@needs_native_sesskit
+@needs_native_seshkit
 def test_observe_reports_reset_after_real_replacement(tmp_path: Path) -> None:
     """A genuine replacement after establishment still reports reset."""
     observer = H.HistoryObserver(runtime="claude")
@@ -311,9 +311,9 @@ def test_real_derive_turns_with_synthetic_models() -> None:
     assert result["final_response"] == "done"
 
 
-@needs_native_sesskit
+@needs_native_seshkit
 def test_native_cli_snapshots_across_all_six_controlled_runtimes(tmp_path: Path) -> None:
-    """Verify native `sesskit read-history --view activity` correlation across all 6 runtimes."""
+    """Verify native `seshkit read-history --view activity` correlation across all 6 runtimes."""
     run = "run_6789abcdef0123456789abcdef012345"
     prompt = H.wire_prompt(run, "initial", "Verify all six runtimes.")
 
@@ -563,7 +563,7 @@ def test_native_cli_snapshots_across_all_six_controlled_runtimes(tmp_path: Path)
 
 
 def test_project_event_delegates_or_falls_back_without_new_algorithm() -> None:
-    from agent_session_control import correlation
+    from seshctl import correlation
 
     event = _user(1, "hello " + "y" * 5000)
     projected = H.project_event(event)

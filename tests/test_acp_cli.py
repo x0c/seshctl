@@ -23,9 +23,9 @@ sys.path.insert(0, str(FIX))
 
 from fake_controller import FakeController  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control import cli as cli_mod  # noqa: E402
+from seshctl import cli as cli_mod  # noqa: E402
 
-EXE = [sys.executable, "-m", "agent_session_control"]
+EXE = [sys.executable, "-m", "seshctl"]
 
 
 def _repo_src() -> str:
@@ -70,7 +70,7 @@ def child_env() -> dict:
     env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
     src = str(Path(__file__).parent.parent / "src")
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    env["ASC_FAKE_DELAY"] = "0.01"
+    env["SESHCTL_FAKE_DELAY"] = "0.01"
     return env
 
 
@@ -84,7 +84,7 @@ def run_cli(
     *argv: str, cwd: Path | None = None, env_extra: dict | None = None, stdin_text: str | None = None
 ) -> subprocess.CompletedProcess:
     env = _env_with_src()
-    env["XDG_CONFIG_HOME"] = str(Path(os.environ.get("XDG_CONFIG_HOME_TMP", "/tmp")) / "asc-cli-test")
+    env["XDG_CONFIG_HOME"] = str(Path(os.environ.get("XDG_CONFIG_HOME_TMP", "/tmp")) / "seshctl-cli-test")
     env["NO_COLOR"] = "1"
     if env_extra:
         env.update(env_extra)
@@ -109,7 +109,7 @@ def test_version_envelope_offline() -> None:
     assert proc.returncode == 0
     body = envelope(proc)
     assert body["ok"] is True and body["error"] is None
-    assert body["data"]["package"] == "agent-session-control"
+    assert body["data"]["package"] == "seshctl"
     assert set(body) == {"ok", "data", "error", "meta"}
 
 
@@ -118,13 +118,13 @@ def test_pkg_version_falls_back_to_canonical_without_optional_deps(monkeypatch: 
 
     Simulates an unpackaged tree (``PackageNotFoundError`` from
     ``importlib.metadata``): ``_pkg_version()`` must return the canonical
-    ``agent_session_control.__version__`` (currently 0.1.5, never a
+    ``seshctl.__version__`` (currently 0.1.5, never a
     divergent literal) without importing optional dependencies. Runs
     in-process and offline: no subprocess, no model, no network.
     """
     import importlib.metadata
 
-    from agent_session_control import __version__ as canonical
+    from seshctl import __version__ as canonical
 
     assert canonical == "0.1.5"
 
@@ -282,7 +282,7 @@ def test_human_readable_default_without_json() -> None:
     import pty
 
     env = _env_with_src()
-    env["XDG_CONFIG_HOME"] = "/tmp/asc-cli-test"
+    env["XDG_CONFIG_HOME"] = "/tmp/seshctl-cli-test"
     env.pop("NO_COLOR", None)
     master, slave = pty.openpty()
     try:
@@ -302,7 +302,7 @@ def test_human_readable_default_without_json() -> None:
         os.close(master)
     text = b"".join(chunks).decode().replace("\r", "")
     assert '"ok"' not in text
-    assert "agent-session-control" in text
+    assert "seshctl" in text
 
 
 # -- in-process controller paths (injected fake; nothing launched) ---------------
@@ -499,7 +499,7 @@ def test_packaged_acp_entry_handshake_only(tmp_path: Path) -> None:
             any_client(client),
             sys.executable,
             "-m",
-            "agent_session_control",
+            "seshctl",
             "acp",
             "--runtime",
             "codex",
@@ -544,7 +544,7 @@ def test_packaged_acp_entry_refuses_non_baseline_runtimes(tmp_path: Path, runtim
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "agent_session_control",
+            "seshctl",
             "acp",
             "--runtime",
             runtime,

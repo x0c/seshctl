@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(_HERE, "fixtures", "engine"))
 
 import fakes  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control.controller import ControlError, LocalController  # noqa: E402
+from seshctl.controller import ControlError, LocalController  # noqa: E402
 
 needs_tmux = pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux is not installed")
 
@@ -311,7 +311,7 @@ def test_mcp_flows_to_plan_env_and_stays_out_of_storage(tmp_path):
         assert controller.capabilities("mcp-echo")["mcp"] == "supported"
         handle = await controller.create("mcp-echo", str(tmp_path), mcp_servers=servers)
         pane = controller.sessions.get(handle.id)["pane"]
-        delivered = controller.backend.panes[pane]["env"].get("ASC_MCP_SERVERS", "")
+        delivered = controller.backend.panes[pane]["env"].get("SESHCTL_MCP_SERVERS", "")
         assert "SECRET-123" in delivered, "the agent process needs the live config"
         leaked = []
         for dirpath, _dirnames, filenames in os.walk(root):
@@ -586,7 +586,7 @@ def test_bind_native_session_via_exact_scan(tmp_path):
 
 
 def test_conforms_to_session_controller_port(tmp_path):
-    from agent_session_control.models import SessionController
+    from seshctl.models import SessionController
 
     controller = make_controller(tmp_path)
     for name in SessionController.__protocol_attrs__ if hasattr(SessionController, "__protocol_attrs__") else ():
@@ -607,7 +607,7 @@ def test_conforms_to_session_controller_port(tmp_path):
 
 
 def test_real_foundation_store_end_to_end(tmp_path):
-    from agent_session_control.store import RunStore
+    from seshctl.store import RunStore
 
     async def go():
         root = str(tmp_path / "control")
@@ -628,7 +628,7 @@ def test_real_foundation_store_end_to_end(tmp_path):
 
 @needs_tmux
 def test_real_tmux_echo_round_trip(tmp_path):
-    from agent_session_control.terminal import TmuxBackend
+    from seshctl.terminal import TmuxBackend
 
     async def go():
         root = str(tmp_path / "control")
@@ -653,16 +653,16 @@ def test_real_tmux_echo_round_trip(tmp_path):
 
 
 def test_antigravity_end_to_end_plan_run_observe_and_load_history(tmp_path):
-    """Built-in antigravity profile + native SessKit CLI observer run end to end."""
+    """Built-in antigravity profile + native SeshKit CLI observer run end to end."""
     import json
     from pathlib import Path
 
-    from agent_session_control.history import HistoryObserver, sesskit_available
-    from agent_session_control.runtime import build_create_plan, build_resume_plan, default_registry
-    from agent_session_control.store import RunStore
+    from seshctl.history import HistoryObserver, seshkit_available
+    from seshctl.runtime import build_create_plan, build_resume_plan, default_registry
+    from seshctl.store import RunStore
 
-    if not sesskit_available():
-        pytest.skip("standalone native sesskit CLI is required for Antigravity E2E observation")
+    if not seshkit_available():
+        pytest.skip("standalone native seshkit CLI is required for Antigravity E2E observation")
 
     async def go():
         root = str(tmp_path / "control")
@@ -800,15 +800,15 @@ def test_detached_supervisor_survives_initiating_exit(tmp_path):
             conn.close()
         return row[0]
 
-    old = os.environ.get("ASC_TEST_FIXTURES")
-    os.environ["ASC_TEST_FIXTURES"] = os.path.join(_HERE, "fixtures", "engine")
+    old = os.environ.get("SESHCTL_TEST_FIXTURES")
+    os.environ["SESHCTL_TEST_FIXTURES"] = os.path.join(_HERE, "fixtures", "engine")
     try:
         asyncio.run(go())
     finally:
         if old is None:
-            os.environ.pop("ASC_TEST_FIXTURES", None)
+            os.environ.pop("SESHCTL_TEST_FIXTURES", None)
         else:
-            os.environ["ASC_TEST_FIXTURES"] = old
+            os.environ["SESHCTL_TEST_FIXTURES"] = old
 
 
 def test_detached_entry_settles_certain_rejection_not_unknown(tmp_path):
@@ -854,21 +854,21 @@ def test_detached_entry_settles_certain_rejection_not_unknown(tmp_path):
         assert (record.get("error") or {}).get("code") == "startup_dialog", record
         assert controller.reap_children() == [], "settled runs must leave no live children behind"
 
-    old = os.environ.get("ASC_TEST_FIXTURES")
-    os.environ["ASC_TEST_FIXTURES"] = os.path.join(_HERE, "fixtures", "engine")
+    old = os.environ.get("SESHCTL_TEST_FIXTURES")
+    os.environ["SESHCTL_TEST_FIXTURES"] = os.path.join(_HERE, "fixtures", "engine")
     try:
         asyncio.run(go())
     finally:
         if old is None:
-            os.environ.pop("ASC_TEST_FIXTURES", None)
+            os.environ.pop("SESHCTL_TEST_FIXTURES", None)
         else:
-            os.environ["ASC_TEST_FIXTURES"] = old
+            os.environ["SESHCTL_TEST_FIXTURES"] = old
 
 
 def test_admit_preserves_full_binding_and_runtime(tmp_path):
     """R3: a bound session must observe through its own runtime provider."""
-    from agent_session_control.controller import HostHooks, build_hooks
-    from agent_session_control.supervisor import SupervisorRunner
+    from seshctl.controller import HostHooks, build_hooks
+    from seshctl.supervisor import SupervisorRunner
 
     async def go():
         root = str(tmp_path / "control")
@@ -1058,7 +1058,7 @@ def test_recover_run_launches_accepted_and_ignores_settled(tmp_path):
 
 def test_resume_refuses_live_unowned_pane(tmp_path):
     """R7: a live pane outside our ownership is lost ownership, not recovery."""
-    from agent_session_control.errors import CODE_LOST_OWNERSHIP
+    from seshctl.errors import CODE_LOST_OWNERSHIP
 
     async def go():
         controller = make_controller(tmp_path)
@@ -1188,7 +1188,7 @@ def test_start_turn_retry_converges_after_binding_learned(tmp_path):
 
 def test_start_turn_reopened_controller_converges_after_binding(tmp_path):
     """Reopened controller on the same root reuses the bound run (real store)."""
-    from agent_session_control.store import RunStore
+    from seshctl.store import RunStore
 
     async def go():
         root = str(tmp_path / "control")
@@ -1238,7 +1238,7 @@ def test_start_turn_concurrent_same_key_converges_single_run(tmp_path):
     """Concurrent identical retries behind a barrier converge to one run."""
     import threading
 
-    from agent_session_control.store import RunStore
+    from seshctl.store import RunStore
 
     async def _make_and_start(root, barrier, results, errors, index):
         try:

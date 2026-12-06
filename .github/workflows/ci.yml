@@ -37,7 +37,7 @@ jobs:
           if [ "${RUNNER_OS}" = "macOS" ]; then command -v tmux >/dev/null 2>&1 || brew install tmux; else command -v tmux >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y tmux; }; fi
           tmux -V
       - name: Sync dev environment (all extras)
-        # history/acp extras are required: the gate imports sesskit/acp.
+        # history/acp extras are required: the gate imports seshkit/acp.
         run: uv sync --group dev --all-extras
       - name: Repository gate, CI mode (Ruff, Pyrefly, pytest -m "not live", packaging, clean installs)
         # Default local `scripts/check.py` stays FULL (incl. live); CI uses
@@ -52,7 +52,7 @@ jobs:
         # workflow prepares a unique existing owned directory first. trap EXIT
         # removes it even when the example fails; runner.temp is per-job temp.
         run: |
-          PROJ="${{ runner.temp }}/asc-ci-proj-${{ matrix.python }}"
+          PROJ="${{ runner.temp }}/seshctl-ci-proj-${{ matrix.python }}"
           rm -rf "$PROJ"
           mkdir -p "$PROJ"
           trap 'rm -rf "$PROJ"' EXIT
@@ -78,7 +78,7 @@ jobs:
     name: live native/model (manual, never on forks)
     # Authenticated, quota-spending coverage. Never runs in default CI or on forks:
     # explicit manual dispatch on the canonical repository only.
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'x0c/agent-session-control'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'x0c/seshctl'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0

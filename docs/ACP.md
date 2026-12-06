@@ -91,7 +91,7 @@ Per-runtime baseline matrix (production `LocalController.capabilities`):
 
 Antigravity note: the installed `agy` CLI (`1.5.8`) also ships a native
 `agy acp` subcommand, which operates directly without going through
-`agent-session-control`. By contrast, `agent-session-control acp --runtime antigravity`
+`seshctl`. By contrast, `seshctl acp --runtime antigravity`
 honestly refuses before serving (exit 2) because `agy --settings` rejects
 `mcpServers` and `agy` only reads MCP servers from persistent
 `mcp_config.json` files, leaving the stdio MCP launch-injection baseline
@@ -240,7 +240,7 @@ root/namespace, and a native CLI login for the selected runtime may remain a
 prerequisite for live turns):
 
 ```sh
-python -m agent_session_control acp --runtime opencode --root <disposable-root> --namespace recipe
+python -m seshctl acp --runtime opencode --root <disposable-root> --namespace recipe
 # --runtime claude | codex | opencode only; cursor/pi/antigravity exit 2 before serving.
 ```
 
@@ -275,7 +275,7 @@ class RecipeClient:
 
 
 async def main() -> None:
-    tmp = Path(tempfile.mkdtemp(prefix="asc-acp-recipe-"))
+    tmp = Path(tempfile.mkdtemp(prefix="seshctl-acp-recipe-"))
     try:
         proj = tmp / "proj"
         proj.mkdir()
@@ -283,7 +283,7 @@ async def main() -> None:
             RecipeClient(),
             sys.executable,
             "-m",
-            "agent_session_control",
+            "seshctl",
             "acp",
             "--runtime",
             "opencode",
@@ -316,7 +316,7 @@ live turns.
 
 ## JSON CLI surface (agent-friendly, no UI)
 
-`python -m agent_session_control <command> --json` prints one
+`python -m seshctl <command> --json` prints one
 `{ok, data, error, meta}` envelope on stdout; logs stay on stderr. Non-TTY
 output is machine JSON without needing `--json`. Stable exits: 0 ok,
 2 usage, 3 not found, 4 auth, 5 conflict, 6 wait deadline, 1 other failures.

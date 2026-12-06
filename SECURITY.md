@@ -7,7 +7,7 @@ before reporting a problem already addressed by that release.
 
 ## Reporting a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/x0c/agent-session-control/security/advisories/new).
+Use [GitHub private vulnerability reporting](https://github.com/x0c/seshctl/security/advisories/new).
 Do not disclose a security issue in a public issue before coordinated disclosure.
 
 Include the package version, operating system, affected runtime/version and a

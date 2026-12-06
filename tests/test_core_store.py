@@ -10,8 +10,8 @@ import threading
 
 import pytest
 
-from agent_session_control.errors import ControlError
-from agent_session_control.store import (
+from seshctl.errors import ControlError
+from seshctl.store import (
     SETTLED,
     TERMINAL,
     RunStore,
@@ -35,7 +35,7 @@ def initial(execution="queued", delivery="accepted"):
 
 def test_default_home_neutral():
     home = default_home()
-    assert "agent-session-control" in str(home)
+    assert "seshctl" in str(home)
     assert "corral" not in str(home)
 
 
@@ -149,7 +149,7 @@ def _race_child_script(src_root, store_root):
     lines = [
         "import json, sys",
         f"sys.path.insert(0, {src_root!r})",
-        "from agent_session_control.store import RunStore",
+        "from seshctl.store import RunStore",
         f"s = RunStore(root={store_root!r})",
         "rec, created = s.create('op', 'race-key', {'t': 1}, {'execution': 'queued'})",
         "print(json.dumps({'run_id': rec['run_id'], 'created': created}))",
@@ -307,7 +307,7 @@ def test_audit_trail_read_only_missing(tmp_path):
 
 
 def test_cancel_queued_cancels_atomically_and_blocks_dispatch(tmp_path):
-    from agent_session_control.supervisor import CertainFailure, SupervisorHooks, SupervisorRunner
+    from seshctl.supervisor import CertainFailure, SupervisorHooks, SupervisorRunner
 
     store = make_store(tmp_path)
     rec, _ = store.create("alice", "k-cancel", spec(), initial())

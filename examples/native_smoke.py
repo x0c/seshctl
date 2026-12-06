@@ -48,7 +48,7 @@ def scrubbed_env() -> dict[str, str]:
 
 
 def leg_plans() -> dict:
-    from agent_session_control import runtime as rt
+    from seshctl import runtime as rt
 
     legs = {}
     for rid in RUNTIMES:
@@ -76,10 +76,10 @@ async def leg_native(rid: str) -> dict:
     """
     import shutil as _shutil
 
-    from agent_session_control.controller import LocalController
+    from seshctl.controller import LocalController
 
     outcome: dict = {"runtime": rid}
-    scratch = tempfile.mkdtemp(prefix=f"asc-smoke-{rid}-")
+    scratch = tempfile.mkdtemp(prefix=f"seshctl-smoke-{rid}-")
     project = str(Path(scratch, "project").resolve())
     os.makedirs(project, exist_ok=True)
     root = str(Path(scratch, "control").resolve())
@@ -198,7 +198,7 @@ async def leg_stdio(rid: str) -> dict:
                 Client(),
                 sys.executable,
                 "-m",
-                "agent_session_control",
+                "seshctl",
                 "acp",
                 "--runtime",
                 rid,

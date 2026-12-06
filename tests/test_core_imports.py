@@ -10,10 +10,10 @@ import json
 import sys
 
 class Blocker:
-    BLOCKED = ("sesskit", "agent_client_protocol", "agent_session_control.acp",
-               "agent_session_control.cli", "agent_session_control.history",
-               "agent_session_control.controller", "agent_session_control.terminal",
-               "agent_session_control.supervisor", "textual", "cryptography")
+    BLOCKED = ("seshkit", "agent_client_protocol", "seshctl.acp",
+               "seshctl.cli", "seshctl.history",
+               "seshctl.controller", "seshctl.terminal",
+               "seshctl.supervisor", "textual", "cryptography")
 
     def find_module(self, name, path=None):
         if name in self.BLOCKED or any(name.startswith(b + ".") for b in self.BLOCKED):
@@ -25,8 +25,8 @@ class Blocker:
 
 sys.meta_path.insert(0, Blocker())
 
-import agent_session_control as asc
-from agent_session_control import errors, models, runtime, store, correlation
+import seshctl as asc
+from seshctl import errors, models, runtime, store, correlation
 
 plan = runtime.build_create_plan("claude", "/repo")
 assert plan.argv[0] == "claude"
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
     rec, created = s.create("op", "k", {"a": 1}, {"execution": "queued"})
     assert created and rec["run_id"].startswith("run_")
 
-for mod in ("sesskit", "agent_client_protocol", "textual"):
+for mod in ("seshkit", "agent_client_protocol", "textual"):
     assert mod not in sys.modules, mod
 print(json.dumps({"ok": True, "version": asc.__version__}))
 """

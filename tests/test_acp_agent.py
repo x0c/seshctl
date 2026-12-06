@@ -25,7 +25,7 @@ sys.path.insert(0, str(FIX))
 
 from fake_controller import FakeController, scripted_prompt  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control.acp import (  # noqa: E402
+from seshctl.acp import (  # noqa: E402
     ControlAgent,
     check_mcp_list,
     control_error_to_request_error,  # noqa: E402
@@ -136,7 +136,7 @@ class RefusingMcpController(FakeController):
     async def create(
         self, runtime: str, cwd: str, *, model: str | None = None, mcp_servers: Any = (), actor: str = "local-user"
     ) -> Any:
-        from agent_session_control.errors import ControlError
+        from seshctl.errors import ControlError
 
         if mcp_servers:
             raise ControlError("unsupported", "RefusingMcpController has no MCP path.", 2)
@@ -175,8 +175,8 @@ class GatedController(FakeController):
         return gen()
 
     async def wait(self, rid: str, **kwargs: object) -> object:
-        from agent_session_control.errors import ControlError
-        from agent_session_control.models import RunResult
+        from seshctl.errors import ControlError
+        from seshctl.models import RunResult
 
         timeout = kwargs.get("timeout")
         if self.done[rid].is_set() or timeout is None:
@@ -200,7 +200,7 @@ class BadCloseController(FakeController):
     """close_session always fails: attachment must be retained."""
 
     async def close_session(self, session_id: str, **kwargs: object) -> None:
-        from agent_session_control.errors import ControlError
+        from seshctl.errors import ControlError
 
         raise ControlError("close_uncertain", "synthetic owned process still alive")
 
@@ -214,7 +214,7 @@ def make_agent(**kwargs: object) -> tuple[ControlAgent, FakeController]:
 
 
 def test_control_error_mapping_codes() -> None:
-    from agent_session_control.errors import ControlError
+    from seshctl.errors import ControlError
 
     assert control_error_to_request_error(ControlError("not_found", "gone")).code == -32002
     assert control_error_to_request_error(ControlError("usage_error", "bad")).code == -32602
@@ -266,10 +266,10 @@ def test_http_sse_caps_never_advertised_and_still_refused() -> None:
         assert caps.mcp_capabilities.http is False
         assert caps.mcp_capabilities.sse is False
         validate("InitializeResponse", dump(resp))
-        await agent.new_session("/tmp/asc-proj")
+        await agent.new_session("/tmp/seshctl-proj")
         with pytest.raises(RequestError) as exc:
             await agent.new_session(
-                "/tmp/asc-proj",
+                "/tmp/seshctl-proj",
                 mcp_servers=[{"name": "remote", "type": "http", "url": "http://127.0.0.1:1/mcp"}],
             )
         assert exc.value.code == -32602
@@ -430,7 +430,7 @@ def test_new_session_validation() -> None:
                 "/tmp", mcp_servers=[HttpMcpServer(type="http", name="h", url="https://x", headers=[])]
             )
         assert exc.value.code == -32602
-        resp = await agent.new_session("/tmp/asc-proj", mcp_servers=[])
+        resp = await agent.new_session("/tmp/seshctl-proj", mcp_servers=[])
         assert resp.session_id.startswith("ses_")
         validate("NewSessionResponse", dump(resp))
 
@@ -445,7 +445,7 @@ def test_prompt_happy_path_streams_before_responding() -> None:
         agent, controller = make_agent()
         conn = ConnStub()
         agent._conn = conn
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         order: list[str] = []
 
         orig = conn.session_update
@@ -491,7 +491,7 @@ def test_prompt_rejects_second_concurrent_turn() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         slow = asyncio.create_task(
             agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("SLOW 30")}])
         )
@@ -513,20 +513,20 @@ def test_prompt_resource_link_and_unicode_with_legacy_backend() -> None:
     async def go() -> None:
         agent, controller = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         text = "Unicode \u6743\u9650 \U0001f680 caf\u00e9"
         resp = await agent.prompt(
             handle.session_id,
             [
                 {"type": "text", "text": text},
-                {"type": "resource_link", "uri": "file:///tmp/asc-proj/a.py", "name": "a.py"},
+                {"type": "resource_link", "uri": "file:///tmp/seshctl-proj/a.py", "name": "a.py"},
             ],
         )
         assert resp.stop_reason == "end_turn"
         # The fake backend declares only the legacy alias: the adapter
         # normalizes uri plus title without flattening meaning away.
         blocks = controller.submitted[-1]["blocks"]
-        assert blocks[1] == {"type": "resource", "uri": "file:///tmp/asc-proj/a.py", "title": "a.py"}
+        assert blocks[1] == {"type": "resource", "uri": "file:///tmp/seshctl-proj/a.py", "title": "a.py"}
         echoed = [dump(u)["content"]["text"] for _, u in agent._conn.updates]
         assert any(text in chunk for chunk in echoed)
 
@@ -538,7 +538,7 @@ def test_prompt_resource_link_canonical_with_capable_backend() -> None:
         controller = LinkCapsController()
         agent = ControlAgent(controller, "fake-test")
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         resp = await agent.prompt(
             handle.session_id,
             [{"type": "resource_link", "uri": "file:///x.py", "name": "x.py", "mimeType": "text/x-python"}],
@@ -562,7 +562,7 @@ def test_prompt_rejects_rich_content() -> None:
 
     async def go() -> None:
         agent, _ = make_agent()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         for bad in (
             [ImageContentBlock(type="image", data="eA==", mime_type="image/png")],
             [{"type": "image", "data": "eA==", "mimeType": "image/png"}],
@@ -582,7 +582,7 @@ def test_prompt_failed_and_unknown_are_internal_errors_with_note() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         with pytest.raises(RequestError) as exc:
             await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("FAIL")}])
         assert exc.value.code == -32603
@@ -605,7 +605,7 @@ def test_prompt_unmapped_stop_reason_and_unconfirmed_evidence() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         with pytest.raises(RequestError) as exc:
             await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("WEIRD")}])
         assert exc.value.code == -32603
@@ -620,7 +620,7 @@ def test_prompt_tool_updates_streamed_with_late_result() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         resp = await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("TOOL do it")}])
         assert resp.stop_reason == "end_turn"
         kinds = [getattr(u, "sessionUpdate", None) for _, u in agent._conn.updates]
@@ -641,7 +641,7 @@ def test_tool_failure_result_maps_to_failed_progress_with_content() -> None:
 
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         with pytest.raises(RequestError) as exc:
             await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("TOOLFAIL")}])
         assert exc.value.code == -32603
@@ -662,8 +662,8 @@ def test_streaming_lossless_against_production_projection() -> None:
     truncation marker must reconcile to the full terminal result (>1200)."""
     from types import SimpleNamespace as NS
 
-    from agent_session_control.correlation import build_result, compact_event
-    from agent_session_control.models import ControlEvent, RunResult
+    from seshctl.correlation import build_result, compact_event
+    from seshctl.models import ControlEvent, RunResult
 
     async def go() -> None:
         native_text = "x" * 1600 + "REQUIRED_FINAL_SENTINEL"
@@ -703,9 +703,9 @@ def test_streaming_lossless_against_production_projection() -> None:
 
         agent = ControlAgent(ProjectedPort(), "fake-test")
         agent._conn = ConnStub()
-        from agent_session_control.models import SessionHandle
+        from seshctl.models import SessionHandle
 
-        agent._sessions["s"] = SessionHandle(id="s", runtime="fake-test", cwd="/tmp/asc-proj")
+        agent._sessions["s"] = SessionHandle(id="s", runtime="fake-test", cwd="/tmp/seshctl-proj")
         resp = await agent.prompt("s", [{"type": "text", "text": "hi"}])
         assert resp.stop_reason == "end_turn"
         rendered = "".join(
@@ -724,8 +724,8 @@ def test_streaming_lossless_with_full_projection() -> None:
     native message ids and object-shaped tool results streams exactly."""
     from types import SimpleNamespace as NS
 
-    from agent_session_control.correlation import project_event
-    from agent_session_control.models import ControlEvent, RunResult
+    from seshctl.correlation import project_event
+    from seshctl.models import ControlEvent, RunResult
 
     async def go() -> None:
         text = "y" * 3000 + "FULL_SENTINEL"
@@ -774,9 +774,9 @@ def test_streaming_lossless_with_full_projection() -> None:
 
         agent = ControlAgent(FullPort(), "fake-test")
         agent._conn = ConnStub()
-        from agent_session_control.models import SessionHandle
+        from seshctl.models import SessionHandle
 
-        agent._sessions["s"] = SessionHandle(id="s", runtime="fake-test", cwd="/tmp/asc-proj")
+        agent._sessions["s"] = SessionHandle(id="s", runtime="fake-test", cwd="/tmp/seshctl-proj")
         resp = await agent.prompt("s", [{"type": "text", "text": "hi"}])
         assert resp.stop_reason == "end_turn"
         rendered = "".join(
@@ -800,8 +800,8 @@ def test_tool_only_stream_still_delivers_full_final_reply() -> None:
     deliver that response instead of suppressing it via the stream counter."""
     from types import SimpleNamespace as NS
 
-    from agent_session_control.correlation import compact_event
-    from agent_session_control.models import ControlEvent, RunResult
+    from seshctl.correlation import compact_event
+    from seshctl.models import ControlEvent, RunResult
 
     async def go() -> None:
         start = NS(type="tool_call", seq=1, ts=None, text=None, name="read", call_id="call9", result=None, error=None)
@@ -833,9 +833,9 @@ def test_tool_only_stream_still_delivers_full_final_reply() -> None:
 
         agent = ControlAgent(ToolOnlyPort(), "fake-test")
         agent._conn = ConnStub()
-        from agent_session_control.models import SessionHandle
+        from seshctl.models import SessionHandle
 
-        agent._sessions["s"] = SessionHandle(id="s", runtime="fake-test", cwd="/tmp/asc-proj")
+        agent._sessions["s"] = SessionHandle(id="s", runtime="fake-test", cwd="/tmp/seshctl-proj")
         resp = await agent.prompt("s", [{"type": "text", "text": "hi"}])
         assert resp.stop_reason == "end_turn"
         texts = [
@@ -852,7 +852,7 @@ def test_stream_dedupes_identical_snapshots_and_resets_generations() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("DUP")}])
         texts = [
             dump(u)["content"]["text"]
@@ -882,7 +882,7 @@ def test_stream_tail_fills_final_response_without_resend() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         resp = await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("SHORT")}])
         assert resp.stop_reason == "end_turn"
         texts = [
@@ -900,8 +900,8 @@ def test_stream_tail_fills_final_response_without_resend() -> None:
 def test_watch_unavailable_uses_terminal_result_or_fails() -> None:
     from acp import RequestError
 
-    from agent_session_control.errors import ControlError
-    from agent_session_control.models import RunResult, SessionHandle
+    from seshctl.errors import ControlError
+    from seshctl.models import RunResult, SessionHandle
 
     class FlakyWatch:
         def __init__(self, result: RunResult) -> None:
@@ -952,7 +952,7 @@ def test_cancel_confirms_before_returning_cancelled() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         task = asyncio.create_task(
             agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("SLOW 30")}])
         )
@@ -975,7 +975,7 @@ def test_cancel_during_start_targets_current_not_next() -> None:
         port = GatedController()
         agent = ControlAgent(port, "fake-test")
         agent._conn = ConnStub()
-        await agent.new_session("/tmp/asc-proj")
+        await agent.new_session("/tmp/seshctl-proj")
         first = asyncio.create_task(agent.prompt("ses_0001", [{"type": "text", "text": "one"}]))
         await port.start_notices[0].wait()
         await agent.cancel("ses_0001")
@@ -1004,7 +1004,7 @@ def test_parallel_prompts_reject_second_during_start() -> None:
         port = GatedController()
         agent = ControlAgent(port, "fake-test")
         agent._conn = ConnStub()
-        await agent.new_session("/tmp/asc-proj")
+        await agent.new_session("/tmp/seshctl-proj")
         first = asyncio.create_task(agent.prompt("ses_0001", [{"type": "text", "text": "one"}]))
         await port.start_notices[0].wait()
         with pytest.raises(RequestError) as exc:
@@ -1027,7 +1027,7 @@ def test_stale_reservation_reaped_after_settle() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         resp = await agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("hi")}])
         assert resp.stop_reason == "end_turn"
         # Simulate a retained stale reservation (failed close path).
@@ -1044,8 +1044,8 @@ def test_cancel_only_touches_its_own_run() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        first = await agent.new_session("/tmp/asc-proj")
-        second = await agent.new_session("/tmp/asc-proj")
+        first = await agent.new_session("/tmp/seshctl-proj")
+        second = await agent.new_session("/tmp/seshctl-proj")
         slow = asyncio.create_task(
             agent.prompt(first.session_id, [{"type": "text", "text": scripted_prompt("SLOW 30")}])
         )
@@ -1064,7 +1064,7 @@ def test_close_cancels_and_is_idempotent() -> None:
     async def go() -> None:
         agent, controller = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         task = asyncio.create_task(
             agent.prompt(handle.session_id, [{"type": "text", "text": scripted_prompt("SLOW 30")}])
         )
@@ -1096,7 +1096,7 @@ def test_failed_close_retains_attachment_and_live_work() -> None:
         port = BadCloseController()
         agent = ControlAgent(port, "fake-test")
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         with pytest.raises(RequestError) as exc:
             await agent.close_session(handle.session_id)
         assert exc.value.code == -32603
@@ -1141,8 +1141,8 @@ def test_load_replays_resume_does_not() -> None:
     async def go() -> None:
         agent, _ = make_agent()
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
-        await agent.load_session("/tmp/asc-proj", handle.session_id)
+        handle = await agent.new_session("/tmp/seshctl-proj")
+        await agent.load_session("/tmp/seshctl-proj", handle.session_id)
         replayed = [getattr(u, "sessionUpdate", None) for _, u in agent._conn.updates]
         assert "user_message_chunk" in replayed
         assert "agent_message_chunk" in replayed
@@ -1160,7 +1160,7 @@ def test_load_replays_resume_does_not() -> None:
         progresses = [b for b in blobs if b.get("sessionUpdate") == "tool_call_update"]
         assert progresses and all(p.get("toolCallId") == "call_1" for p in progresses)
         assert any("file contents here" in json.dumps(p.get("content", [])) for p in progresses)
-        await agent.resume_session(handle.session_id, "/tmp/asc-proj")
+        await agent.resume_session(handle.session_id, "/tmp/seshctl-proj")
         assert len(agent._conn.updates) == n
 
     asyncio.run(go())
@@ -1169,7 +1169,7 @@ def test_load_replays_resume_does_not() -> None:
 def test_load_refuses_unmappable_content() -> None:
     from acp import RequestError
 
-    from agent_session_control.models import ControlEvent
+    from seshctl.models import ControlEvent
 
     async def go() -> None:
         class OddHistory(FakeController):
@@ -1185,9 +1185,9 @@ def test_load_refuses_unmappable_content() -> None:
 
         agent = ControlAgent(OddHistory(), "fake-test")
         agent._conn = ConnStub()
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         with pytest.raises(RequestError) as exc:
-            await agent.load_session("/tmp/asc-proj", handle.session_id)
+            await agent.load_session("/tmp/seshctl-proj", handle.session_id)
         assert exc.value.code == -32603
 
     asyncio.run(go())
@@ -1196,7 +1196,7 @@ def test_load_refuses_unmappable_content() -> None:
 def test_list_sessions_maps_handles() -> None:
     async def go() -> None:
         agent, _ = make_agent()
-        first = await agent.new_session("/tmp/asc-proj")
+        first = await agent.new_session("/tmp/seshctl-proj")
         page = await agent.list_sessions()
         ids = [s.session_id for s in page.sessions]
         assert first.session_id in ids
@@ -1215,7 +1215,7 @@ def child_env() -> dict:
     env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
     src = str(Path(__file__).parent.parent / "src")
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    env["ASC_FAKE_DELAY"] = "0.01"
+    env["SESHCTL_FAKE_DELAY"] = "0.01"
     return env
 
 
@@ -1264,7 +1264,7 @@ def test_stdio_prompt_update_ordering_and_large_unicode() -> None:
             use_unstable_protocol=True,
         ) as (conn, _process):
             await asyncio.wait_for(conn.initialize(PROTOCOL_VERSION), 30)
-            session = await asyncio.wait_for(conn.new_session("/tmp/asc-proj", mcp_servers=[]), 30)
+            session = await asyncio.wait_for(conn.new_session("/tmp/seshctl-proj", mcp_servers=[]), 30)
             validate("NewSessionResponse", dump(session))
             text = "large \u6d4b\u8bd5 " + "\U0001f680" * 50
             resp = await asyncio.wait_for(
@@ -1299,7 +1299,7 @@ def test_stdio_cancel_during_active_work() -> None:
             use_unstable_protocol=True,
         ) as (conn, _process):
             await asyncio.wait_for(conn.initialize(PROTOCOL_VERSION), 30)
-            session = await asyncio.wait_for(conn.new_session("/tmp/asc-proj", mcp_servers=[]), 30)
+            session = await asyncio.wait_for(conn.new_session("/tmp/seshctl-proj", mcp_servers=[]), 30)
             task = asyncio.create_task(conn.prompt(session.session_id, [text_block(scripted_prompt("SLOW 25"))]))
             await asyncio.sleep(1.0)
             await conn.cancel(session.session_id)
@@ -1324,8 +1324,8 @@ def test_stdio_concurrent_sessions_unknown_outcome_and_lifecycle() -> None:
             use_unstable_protocol=True,
         ) as (conn, _process):
             await asyncio.wait_for(conn.initialize(PROTOCOL_VERSION), 30)
-            first = await asyncio.wait_for(conn.new_session("/tmp/asc-proj", mcp_servers=[]), 30)
-            second = await asyncio.wait_for(conn.new_session("/tmp/asc-proj", mcp_servers=[]), 30)
+            first = await asyncio.wait_for(conn.new_session("/tmp/seshctl-proj", mcp_servers=[]), 30)
+            second = await asyncio.wait_for(conn.new_session("/tmp/seshctl-proj", mcp_servers=[]), 30)
             ok_task = asyncio.create_task(conn.prompt(first.session_id, [text_block(scripted_prompt("hello"))]))
             bad_task = asyncio.create_task(conn.prompt(second.session_id, [text_block(scripted_prompt("FAIL"))]))
             assert (await asyncio.wait_for(ok_task, 60)).stop_reason == "end_turn"
@@ -1335,9 +1335,9 @@ def test_stdio_concurrent_sessions_unknown_outcome_and_lifecycle() -> None:
             routed = {sid for sid, _ in client.updates}
             assert {first.session_id, second.session_id} <= routed
             # Optional lifecycle: load replays, resume reconnects, close frees.
-            await asyncio.wait_for(conn.load_session("/tmp/asc-proj", first.session_id, mcp_servers=[]), 60)
+            await asyncio.wait_for(conn.load_session("/tmp/seshctl-proj", first.session_id, mcp_servers=[]), 60)
             before = len(client.updates)
-            await asyncio.wait_for(conn.resume_session(second.session_id, "/tmp/asc-proj"), 60)
+            await asyncio.wait_for(conn.resume_session(second.session_id, "/tmp/seshctl-proj"), 60)
             assert len(client.updates) == before
             await asyncio.wait_for(conn.close_session(first.session_id), 60)
             validate("CloseSessionResponse", dump(await asyncio.wait_for(conn.close_session("ses_missing"), 60)))
@@ -1360,9 +1360,9 @@ def test_stdio_unsupported_and_malformed() -> None:
             use_unstable_protocol=True,
         ) as (conn, _process):
             await asyncio.wait_for(conn.initialize(PROTOCOL_VERSION), 30)
-            session = await asyncio.wait_for(conn.new_session("/tmp/asc-proj", mcp_servers=[]), 30)
+            session = await asyncio.wait_for(conn.new_session("/tmp/seshctl-proj", mcp_servers=[]), 30)
             with pytest.raises(RequestError) as exc:
-                await asyncio.wait_for(conn.fork_session(session.session_id, "/tmp/asc-proj"), 30)
+                await asyncio.wait_for(conn.fork_session(session.session_id, "/tmp/seshctl-proj"), 30)
             assert exc.value.code == -32601
             with pytest.raises(RequestError) as exc:
                 await asyncio.wait_for(conn.set_session_mode(session.session_id, "x"), 30)
@@ -1378,7 +1378,7 @@ def test_stdio_unsupported_and_malformed() -> None:
             with pytest.raises(RequestError) as exc:
                 await asyncio.wait_for(
                     conn.new_session(
-                        "/tmp/asc-proj",
+                        "/tmp/seshctl-proj",
                         mcp_servers=[
                             HttpMcpServer(
                                 type="http",
@@ -1434,7 +1434,7 @@ def test_stdio_eof_with_active_run_exits_cleanly() -> None:
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "session/new",
-                    "params": {"cwd": "/tmp/asc-proj", "mcpServers": []},
+                    "params": {"cwd": "/tmp/seshctl-proj", "mcpServers": []},
                 }
             )
         )

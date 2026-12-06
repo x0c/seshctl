@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from agent_session_control.errors import ControlError
-from agent_session_control.models import (
+from seshctl.errors import ControlError
+from seshctl.models import (
     ControlEvent,
     RunResult,
     SessionController,

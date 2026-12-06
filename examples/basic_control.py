@@ -1,7 +1,7 @@
 """Independent external consumer: plan, create, send, observe, cancel, resume.
 
-Uses only the installed ``agent_session_control`` public API -- never
-downstream-host modules, SessKit internals, UI frameworks or vendor SDKs.
+Uses only the installed ``seshctl`` public API -- never
+downstream-host modules, SeshKit internals, UI frameworks or vendor SDKs.
 Control state lives in a disposable root with a unique namespace per run.
 
 Cost and login gates:
@@ -45,9 +45,9 @@ def fail_blocked(message: str) -> NoReturn:
 
 def phase_plans(cwd: str) -> None:
     try:
-        from agent_session_control import runtime as rt
+        from seshctl import runtime as rt
     except ImportError:
-        fail_blocked("foundation module agent_session_control.runtime is not implemented yet")
+        fail_blocked("foundation module seshctl.runtime is not implemented yet")
     for runtime_id in RUNTIMES:
         profile = rt.runtime_profile(runtime_id)
         print(f"profile[{runtime_id}]: executable={profile.get('executable')} available={profile.get('available')}")
@@ -61,13 +61,13 @@ def phase_plans(cwd: str) -> None:
 def phase_cli_envelope(cwd: str) -> None:
     """Capture one real CLI envelope per read-only command; assert the contract."""
     commands = [
-        [sys.executable, "-m", "agent_session_control", "version", "--json"],
-        [sys.executable, "-m", "agent_session_control", "describe", "--json"],
-        [sys.executable, "-m", "agent_session_control", "doctor", "--json"],
+        [sys.executable, "-m", "seshctl", "version", "--json"],
+        [sys.executable, "-m", "seshctl", "describe", "--json"],
+        [sys.executable, "-m", "seshctl", "doctor", "--json"],
         [
             sys.executable,
             "-m",
-            "agent_session_control",
+            "seshctl",
             "plan",
             "create",
             "--runtime",
@@ -91,10 +91,10 @@ def phase_cli_envelope(cwd: str) -> None:
 
 async def phase_control(runtime_id: str, project: str, root: Path, namespace: str, prompt: str) -> None:
     try:
-        from agent_session_control.controller import LocalController
-        from agent_session_control.errors import ControlError
+        from seshctl.controller import LocalController
+        from seshctl.errors import ControlError
     except ImportError:
-        fail_blocked("engine module agent_session_control.controller is not implemented yet")
+        fail_blocked("engine module seshctl.controller is not implemented yet")
     controller = LocalController(root=root, namespace=namespace)
     handle = None
     try:
@@ -140,9 +140,9 @@ async def phase_control(runtime_id: str, project: str, root: Path, namespace: st
 
 def phase_restart(root: Path, namespace: str) -> None:
     try:
-        from agent_session_control.controller import LocalController
+        from seshctl.controller import LocalController
     except ImportError:
-        fail_blocked("engine module agent_session_control.controller is not implemented yet")
+        fail_blocked("engine module seshctl.controller is not implemented yet")
 
     async def _reopen() -> None:
         first = LocalController(root=root, namespace=namespace)
@@ -162,15 +162,15 @@ def phase_restart(root: Path, namespace: str) -> None:
 
 def phase_acp_entry() -> None:
     try:
-        from agent_session_control.acp import ControlAgent  # noqa: F401
+        from seshctl.acp import ControlAgent  # noqa: F401
     except ImportError:
-        fail_blocked("ACP module agent_session_control.acp is not implemented yet")
-    print("ACP adapter present: agent_session_control.acp.ControlAgent")
+        fail_blocked("ACP module seshctl.acp is not implemented yet")
+    print("ACP adapter present: seshctl.acp.ControlAgent")
     print("Verified ACP serving (stdio initialize handshake) is covered by examples/native_smoke.py --skip-native")
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Independent agent_session_control consumer example")
+    parser = argparse.ArgumentParser(description="Independent seshctl consumer example")
     parser.add_argument("--runtime", default="claude", help="runtime id for plan/controller demo")
     parser.add_argument("--cwd", default=None, help="project dir (default: disposable temp dir)")
     parser.add_argument(
@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown runtime: {args.runtime} (expected one of {', '.join(RUNTIMES)})", file=sys.stderr)
         return 2
 
-    with tempfile.TemporaryDirectory(prefix="asc-example-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="seshctl-example-") as scratch:
         scratch_path = Path(scratch)
         if args.cwd is not None:
             project_path = Path(args.cwd).expanduser()

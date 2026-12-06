@@ -26,9 +26,9 @@ import pytest
 
 REPO = Path(__file__).parent.parent
 
-SKILL_DIR = REPO / "skills" / "agent-session-control"
+SKILL_DIR = REPO / "skills" / "seshctl"
 SKILL_MD = SKILL_DIR / "SKILL.md"
-PKG_SKILL_PREFIX = "agent_session_control/skills/agent-session-control/"
+PKG_SKILL_PREFIX = "seshctl/skills/seshctl/"
 
 
 def intended_version() -> str:
@@ -71,8 +71,8 @@ def build_isolated(base: Path) -> tuple[Path, Path]:
         env=env,
     )
     assert proc.returncode == 0, proc.stderr[-3000:]
-    wheels = sorted(outdir.glob("agent_session_control-*.whl"))
-    sdists = sorted(outdir.glob("agent_session_control-*.tar.gz"))
+    wheels = sorted(outdir.glob("seshctl-*.whl"))
+    sdists = sorted(outdir.glob("seshctl-*.tar.gz"))
     assert wheels, "isolated build must produce a wheel"
     assert sdists, "isolated build must produce an sdist"
     version = intended_version()
@@ -101,7 +101,7 @@ def test_wheel_and_sdist_contain_skill_and_linked_references(isolated_dirs: Path
         assert top is not None
         root = top[: -len("PKG-INFO")]
         for target in expected:
-            member = root + "skills/agent-session-control/" + target
+            member = root + "skills/seshctl/" + target
             assert member in members, f"sdist must contain {target}"
             handle = tf.extractfile(member)
             assert handle is not None
@@ -149,7 +149,7 @@ def test_empty_venv_bootstrap_entry_direct(isolated_dirs: Path) -> None:
         env=env,
     )
     assert install.returncode == 0, install.stderr[-3000:]
-    entry = venv_python.parent / ("agent-session-control.exe" if os.name == "nt" else "agent-session-control")
+    entry = venv_python.parent / ("seshctl.exe" if os.name == "nt" else "seshctl")
     assert entry.is_file(), f"venv entry missing: {entry}"
     assert os.access(entry, os.X_OK), f"venv entry not executable: {entry}"
     no_path = dict(env)
@@ -164,7 +164,7 @@ def test_empty_venv_bootstrap_entry_direct(isolated_dirs: Path) -> None:
     assert probe.returncode == 0, probe.stderr[-2000:]
     data = json.loads(probe.stdout)
     assert data["ok"] is True and data["error"] is None
-    assert data["data"]["package"] == "agent-session-control"
+    assert data["data"]["package"] == "seshctl"
     assert data["data"]["version"] == intended_version()
 
 
@@ -195,7 +195,7 @@ def test_clean_install_imports_isolated_wheel_with_resource_bytes(isolated_dirs:
     assert proc.returncode == 0, proc.stderr[-3000:]
 
     probe = subprocess.run(
-        [str(venv_python), "-c", "import agent_session_control as a; print(a.__file__); print(a.__version__)"],
+        [str(venv_python), "-c", "import seshctl as a; print(a.__file__); print(a.__version__)"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -209,6 +209,6 @@ def test_clean_install_imports_isolated_wheel_with_resource_bytes(isolated_dirs:
 
     pkg_dir = Path(location).parent
     for target in ["SKILL.md", *skill_link_targets()]:
-        installed = pkg_dir / "skills" / "agent-session-control" / target
+        installed = pkg_dir / "skills" / "seshctl" / target
         assert installed.is_file(), f"installed wheel must carry resolving link target: {target}"
         assert installed.read_bytes() == (SKILL_DIR / target).read_bytes(), f"installed bytes differ: {target}"

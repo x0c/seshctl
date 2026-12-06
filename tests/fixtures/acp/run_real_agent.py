@@ -28,7 +28,7 @@ from real_helpers import (  # noqa: E402  # pyrefly: ignore[missing-import]
     start_canned_binder,
 )
 
-from agent_session_control.acp import serve_stdio  # noqa: E402
+from seshctl.acp import serve_stdio  # noqa: E402
 
 
 def main() -> int:
@@ -38,10 +38,10 @@ def main() -> int:
     parser.add_argument("--namespace", default="baseline")
     parser.add_argument("--fixture", default="park", choices=("park", "history"))
     args = parser.parse_args()
-    root = Path(args.root) if args.root else Path(tempfile.mkdtemp(prefix="asc-real-acp-"))
+    root = Path(args.root) if args.root else Path(tempfile.mkdtemp(prefix="seshctl-real-acp-"))
     profiles = {"t": mcp_profile()} if args.runtime == "t" else None
     observer = CannedHistoryObserver() if args.fixture == "history" else None
-    from agent_session_control.controller import LocalController  # noqa: E402
+    from seshctl.controller import LocalController  # noqa: E402
 
     controller = LocalController(
         root=root,

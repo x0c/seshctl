@@ -66,40 +66,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "asc-acp"
-version = "0.2.1"
-dependencies = [
- "asc-core",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
-name = "asc-cli"
-version = "0.2.1"
-dependencies = [
- "asc-acp",
- "asc-core",
- "clap",
- "serde_json",
- "uuid",
-]
-
-[[package]]
-name = "asc-core"
-version = "0.2.1"
-dependencies = [
- "rusqlite",
- "serde",
- "serde_json",
- "sesskit-core",
- "sha2",
- "thiserror",
- "uuid",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,9 +502,43 @@ dependencies = [
 ]
 
 [[package]]
-name = "sesskit-core"
+name = "seshctl-acp"
+version = "0.2.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "seshctl-core",
+ "uuid",
+]
+
+[[package]]
+name = "seshctl-cli"
+version = "0.2.1"
+dependencies = [
+ "clap",
+ "serde_json",
+ "seshctl-acp",
+ "seshctl-core",
+ "uuid",
+]
+
+[[package]]
+name = "seshctl-core"
+version = "0.2.1"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "seshkit-core",
+ "sha2",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "seshkit-core"
 version = "0.3.21"
-source = "git+https://github.com/x0c/sesskit?rev=6aa8050266b4465b2b5ae7d07fa5505f1ed2b4f1#6aa8050266b4465b2b5ae7d07fa5505f1ed2b4f1"
+source = "git+https://github.com/x0c/seshkit?rev=90c31abf9ab61662051442dfc6edad4eb4fa9bb0#90c31abf9ab61662051442dfc6edad4eb4fa9bb0"
 dependencies = [
  "memchr",
  "rayon",

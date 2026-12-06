@@ -100,9 +100,9 @@ def main(argv: list[str] | None = None) -> None:
         python,
         "-c",
         "import importlib.util, acp, jsonschema; "
-        "from agent_session_control.history import sesskit_available; "
-        "assert importlib.util.find_spec('sesskit') is None, 'legacy Python sesskit must not be installed'; "
-        "print('history native:', sesskit_available(), '; acp ok; jsonschema ok')",
+        "from seshctl.history import seshkit_available; "
+        "assert importlib.util.find_spec('seshkit') is None, 'legacy Python seshkit must not be installed'; "
+        "print('history native:', seshkit_available(), '; acp ok; jsonschema ok')",
     )
     dist = os.path.join(ROOT, "dist")
     shutil.rmtree(dist, ignore_errors=True)
@@ -123,11 +123,11 @@ def main(argv: list[str] | None = None) -> None:
     # paths fail under plain pip.
     wheel_uri = _wheel_file_uri(wheel)
     _clean_install(wheel, [], "core")
-    _clean_install(wheel, [f"agent-session-control[history] @ {wheel_uri}"], "history")
-    _clean_install(wheel, [f"agent-session-control[acp] @ {wheel_uri}"], "acp")
+    _clean_install(wheel, [f"seshctl[history] @ {wheel_uri}"], "history")
+    _clean_install(wheel, [f"seshctl[acp] @ {wheel_uri}"], "acp")
     _clean_install(
         wheel,
-        [f"agent-session-control[history,acp] @ {wheel_uri}"],
+        [f"seshctl[history,acp] @ {wheel_uri}"],
         "combined",
     )
     # Plain-pip path (no uv): the file:// URI must install without uv's
@@ -169,10 +169,10 @@ def _check_sdist(sdist: str) -> None:
         names = tf.getnames()
         top = names[0].split("/")[0] if names else ""
         for rel in expected:
-            member = f"{top}/skills/agent-session-control/{rel}"
+            member = f"{top}/skills/seshctl/{rel}"
             if member not in names:
                 raise SystemExit(f"check failed at sdist-skill: missing {member}")
-            disk = os.path.join(ROOT, "skills", "agent-session-control", rel)
+            disk = os.path.join(ROOT, "skills", "seshctl", rel)
             with open(disk, "rb") as fh:
                 extracted = tf.extractfile(member)
                 if extracted is None or extracted.read() != fh.read():
@@ -181,7 +181,7 @@ def _check_sdist(sdist: str) -> None:
 
 
 def _skill_source_files() -> list[str]:
-    skill_dir = os.path.join(ROOT, "skills", "agent-session-control")
+    skill_dir = os.path.join(ROOT, "skills", "seshctl")
     out: list[str] = []
     for base, _dirs, files in os.walk(skill_dir):
         for name in sorted(files):
@@ -212,8 +212,8 @@ def _check_wheel_metadata(wheel: str) -> None:
             raise SystemExit(f"check failed at wheel-metadata: bad Requires-Python {requires!r}")
         if "Provides-Extra: history" not in meta or "agent-client-protocol" not in meta:
             raise SystemExit("check failed at wheel-metadata: extras must name history and agent-client-protocol")
-        if "Requires-Dist: sesskit" in meta:
-            raise SystemExit("check failed at wheel-metadata: must not depend on legacy Python sesskit")
+        if "Requires-Dist: seshkit" in meta:
+            raise SystemExit("check failed at wheel-metadata: must not depend on legacy Python seshkit")
         # Whole maintained skill directory ships (F owns content; D owns the
         # packaging mapping). Every source file must be present byte-identical.
         # Contract: SKILL.md + references/mcp.md required; assessment fixture
@@ -225,14 +225,14 @@ def _check_wheel_metadata(wheel: str) -> None:
             raise SystemExit(f"check failed at wheel-skill: source skill incomplete: {expected}")
         if any(os.path.basename(p) == "evaluation.md" for p in expected):
             raise SystemExit(f"check failed at wheel-skill: assessment fixture must not ship: {expected}")
-        skill_prefix = "agent_session_control/skills/agent-session-control/"
+        skill_prefix = "seshctl/skills/seshctl/"
         if any(n.startswith(skill_prefix) and os.path.basename(n) == "evaluation.md" for n in names):
             raise SystemExit("check failed at wheel-skill: assessment fixture must not ship in wheel")
         for rel in expected:
-            member = "agent_session_control/skills/agent-session-control/" + rel.replace(os.sep, "/")
+            member = "seshctl/skills/seshctl/" + rel.replace(os.sep, "/")
             if member not in names:
                 raise SystemExit(f"check failed at wheel-skill: missing {member}")
-            disk = os.path.join(ROOT, "skills", "agent-session-control", rel)
+            disk = os.path.join(ROOT, "skills", "seshctl", rel)
             with open(disk, "rb") as fh:
                 if zf.read(member) != fh.read():
                     raise SystemExit(f"check failed at wheel-skill: bytes differ for {member}")
@@ -240,7 +240,7 @@ def _check_wheel_metadata(wheel: str) -> None:
 
 
 def _clean_install(wheel: str, install_args: list[str], label: str) -> None:
-    with tempfile.TemporaryDirectory(prefix=f"asc-clean-{label}-") as tmp:
+    with tempfile.TemporaryDirectory(prefix=f"seshctl-clean-{label}-") as tmp:
         venv_python = _make_venv(tmp)
         _verify_venv_interpreter(venv_python)
         target = install_args if install_args else [wheel]
@@ -252,8 +252,8 @@ def _clean_install(wheel: str, install_args: list[str], label: str) -> None:
         # /private/var, so startswith() rejects a genuine in-venv import.
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         probe = (
-            "import agent_session_control as asc, pathlib;"
-            "from agent_session_control import runtime, store, correlation;"
+            "import seshctl as asc, pathlib;"
+            "from seshctl import runtime, store, correlation;"
             "plan = runtime.build_create_plan('codex', '/repo');"
             "assert plan.argv[0] == 'codex' and '--no-daemon' not in plan.argv;"
             f"assert asc.__version__ == '{EXPECTED_VERSION}', asc.__version__;"
@@ -269,7 +269,7 @@ def _clean_install(wheel: str, install_args: list[str], label: str) -> None:
                 f"clean-acp-import[{label}]",
                 venv_python,
                 "-c",
-                "import acp, agent_session_control.acp; print('acp extra ok')",
+                "import acp, seshctl.acp; print('acp extra ok')",
                 cwd=tmp,
                 env=clean_env,
             )
@@ -278,14 +278,14 @@ def _clean_install(wheel: str, install_args: list[str], label: str) -> None:
                 f"clean-history-import[{label}]",
                 venv_python,
                 "-c",
-                "import importlib.util; from agent_session_control.history import sesskit_available; "
-                "assert importlib.util.find_spec('sesskit') is None; "
-                "print('history native ok', sesskit_available())",
+                "import importlib.util; from seshctl.history import seshkit_available; "
+                "assert importlib.util.find_spec('seshkit') is None; "
+                "print('history native ok', seshkit_available())",
                 cwd=tmp,
                 env=clean_env,
             )
         cli_probe = capture(
-            f"cli-version[{label}]", venv_python, "-m", "agent_session_control", "version", cwd=tmp, env=clean_env
+            f"cli-version[{label}]", venv_python, "-m", "seshctl", "version", cwd=tmp, env=clean_env
         )
         compact = cli_probe.lower().replace(" ", "")
         if '"ok":true' not in compact:
@@ -299,8 +299,8 @@ def _check_installed_skill_bytes(venv_python: str, tmp: str, env: dict, label: s
     # Installed skill resources must equal the source dir byte-for-byte, carry
     # the explicit contract names, and never include the assessment fixture.
     probe = (
-        "import agent_session_control as asc, os;"
-        "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'agent-session-control');"
+        "import seshctl as asc, os;"
+        "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'seshctl');"
         "import pathlib;"
         f"expected = {sorted(_skill_source_files())!r};"
         "assert 'SKILL.md' in expected, expected;"
@@ -314,11 +314,11 @@ def _check_installed_skill_bytes(venv_python: str, tmp: str, env: dict, label: s
     run(f"clean-skill-list[{label}]", venv_python, "-c", probe, cwd=tmp, env=env)
     for rel in _skill_source_files():
         check = (
-            "import agent_session_control as asc, os;"
+            "import seshctl as asc, os;"
             f"rel = {rel!r};"
-            "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'agent-session-control');"
+            "base = os.path.join(os.path.dirname(asc.__file__), 'skills', 'seshctl');"
             "data = open(os.path.join(base, rel), 'rb').read();"
-            f"disk = {os.path.join(ROOT, 'skills', 'agent-session-control')!r};"
+            f"disk = {os.path.join(ROOT, 'skills', 'seshctl')!r};"
             "want = open(os.path.join(disk, rel), 'rb').read();"
             "assert data == want, rel;"
         )
@@ -329,10 +329,10 @@ def _external_consumer_probe(venv_python: str, tmp: str, env: dict | None = None
     # Unique owned temp state (no fixed /tmp paths): create one run, prove
     # idempotent convergence, assert the audit row, and leave nothing behind
     # (the TemporaryDirectory removes the root on exit).
-    with tempfile.TemporaryDirectory(prefix="asc-consumer-probe-") as case:
+    with tempfile.TemporaryDirectory(prefix="seshctl-consumer-probe-") as case:
         root = os.path.join(case, "control")
         probe = (
-            "from agent_session_control import RunStore, build_create_plan;"
+            "from seshctl import RunStore, build_create_plan;"
             f"root = {root!r};"
             "plan = build_create_plan('cursor', '/tmp/demo');"
             "assert plan.argv and plan.argv[0], plan.argv;"
@@ -394,7 +394,7 @@ def _pip_install(venv_python: str, targets: list[str], label: str) -> None:
 def _clean_install_plain_pip(wheel: str) -> None:
     # Prove the file:// URI installs without uv (uv's bare-path tolerance
     # must not be load-bearing). Always uses stdlib pip, even when uv exists.
-    with tempfile.TemporaryDirectory(prefix="asc-clean-plain-pip-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="seshctl-clean-plain-pip-") as tmp:
         venv_python = _make_venv(tmp)
         _verify_venv_interpreter(venv_python)
         uri = _wheel_file_uri(wheel)
@@ -404,7 +404,7 @@ def _clean_install_plain_pip(wheel: str) -> None:
         # Resolved containment (macOS /var alias): the module path must
         # resolve inside this venv; a textual prefix rejects /private/var.
         probe = (
-            "import agent_session_control as asc, pathlib;"
+            "import seshctl as asc, pathlib;"
             f"assert asc.__version__ == '{EXPECTED_VERSION}', asc.__version__;"
             f"root = pathlib.Path({tmp!r}).resolve();"
             "loc = pathlib.Path(asc.__file__).resolve();"

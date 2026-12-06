@@ -50,7 +50,7 @@ def _project_scripts() -> dict[str, str]:
 
 
 def _skill_files() -> list[str]:
-    base = REPO / "skills" / "agent-session-control"
+    base = REPO / "skills" / "seshctl"
     out: list[str] = []
     for root, _dirs, files in __import__("os").walk(base):
         for name in sorted(files):
@@ -60,16 +60,16 @@ def _skill_files() -> list[str]:
 
 def test_version_agrees_everywhere() -> None:
     assert _read_version_from_pyproject() == EXPECTED_VERSION
-    import agent_session_control as asc
+    import seshctl as asc
 
     assert asc.__version__ == EXPECTED_VERSION
     lock = (REPO / "uv.lock").read_text(encoding="utf-8")
-    assert f'name = "agent-session-control"\nversion = "{EXPECTED_VERSION}"' in lock
+    assert f'name = "seshctl"\nversion = "{EXPECTED_VERSION}"' in lock
     for doc in ("README.md", "README.zh-CN.md", "docs/INTEGRATION.md"):
         text = (REPO / doc).read_text(encoding="utf-8")
         assert EXPECTED_VERSION in text, f"{doc} must reference {EXPECTED_VERSION}"
         assert "0.1.0" not in text, f"{doc} must not reference the old 0.1.0"
-    # NOTE (cross-area, coordinator): src/agent_session_control/cli.py and
+    # NOTE (cross-area, coordinator): src/seshctl/cli.py and
     # acp.py carry "0.1.0" importlib.metadata fallbacks owned by workers A/C;
     # they are intentionally not asserted here and are reported separately.
 
@@ -82,11 +82,11 @@ def test_project_urls_present() -> None:
 
 
 def test_extras_parse() -> None:
-    dist_meta = metadata.distribution("agent-session-control").metadata
+    dist_meta = metadata.distribution("seshctl").metadata
     provided = set(dist_meta.get_all("Provides-Extra") or ())
     assert {"history", "acp"} <= provided
-    reqs = metadata.requires("agent-session-control") or []
-    assert not any("sesskit" in r for r in reqs), "legacy Python sesskit must not be required"
+    reqs = metadata.requires("seshctl") or []
+    assert not any("seshkit" in r for r in reqs), "legacy Python seshkit must not be required"
     by_extra: dict[str, list[str]] = {}
     for req in reqs:
         if "extra ==" in req:
@@ -100,20 +100,20 @@ def test_install_recipes_parse() -> None:
     from packaging.requirements import Requirement
 
     wheel = (
-        "https://github.com/x0c/agent-session-control/releases/"
-        f"download/v{EXPECTED_VERSION}/agent_session_control-{EXPECTED_VERSION}-py3-none-any.whl"
+        "https://github.com/x0c/seshctl/releases/"
+        f"download/v{EXPECTED_VERSION}/seshctl-{EXPECTED_VERSION}-py3-none-any.whl"
     )
     recipes = [
-        f"agent-session-control @ {wheel}",
-        f"agent-session-control[history] @ {wheel}",
-        f"agent-session-control[history,acp] @ {wheel}",
+        f"seshctl @ {wheel}",
+        f"seshctl[history] @ {wheel}",
+        f"seshctl[history,acp] @ {wheel}",
     ]
     for recipe in recipes:
         req = Requirement(recipe)
         assert req.name
-    hist = Requirement(f"agent-session-control[history] @ {wheel}")
+    hist = Requirement(f"seshctl[history] @ {wheel}")
     assert hist.extras == {"history"}
-    both = Requirement(f"agent-session-control[history,acp] @ {wheel}")
+    both = Requirement(f"seshctl[history,acp] @ {wheel}")
     assert both.extras == {"history", "acp"}
 
 
@@ -121,16 +121,16 @@ def test_skill_source_configured() -> None:
     text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert "force-include" in text
     # Whole maintained skill directory ships, not just SKILL.md alone.
-    assert '"skills/agent-session-control"' in text
-    assert '"agent_session_control/skills/agent-session-control"' in text
+    assert '"skills/seshctl"' in text
+    assert '"seshctl/skills/seshctl"' in text
 
 
 def test_skill_source_exists_for_owner() -> None:
-    # F owns skills/agent-session-control/* content; D only
+    # F owns skills/seshctl/* content; D only
     # asserts the packaged source paths exist. Contract: SKILL.md +
     # references/mcp.md required; grading corpus lives under
     # tests/fixtures/skill/ and must never ship as a runtime resource.
-    base = REPO / "skills" / "agent-session-control"
+    base = REPO / "skills" / "seshctl"
     assert (base / "SKILL.md").is_file()
     assert (base / "references" / "mcp.md").is_file(), "runtime skill requires references/mcp.md"
     assert not (base / "references" / "evaluation.md").is_file()
@@ -141,7 +141,7 @@ def test_skill_source_exists_for_owner() -> None:
 @pytest.fixture(scope="module")
 def built_artifacts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     """Build wheel+sdist once per module into owned tmp (no mkdtemp leaks)."""
-    outdir = tmp_path_factory.mktemp("asc-dist")
+    outdir = tmp_path_factory.mktemp("seshctl-dist")
     proc = subprocess.run(
         [sys.executable, "-m", "build", "--outdir", str(outdir)],
         capture_output=True,
@@ -150,8 +150,8 @@ def built_artifacts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]
         cwd=str(REPO),
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
-    wheels = sorted(outdir.glob("agent_session_control-*.whl"))
-    sdists = sorted(outdir.glob("agent_session_control-*.tar.gz"))
+    wheels = sorted(outdir.glob("seshctl-*.whl"))
+    sdists = sorted(outdir.glob("seshctl-*.tar.gz"))
     assert len(wheels) == 1 and len(sdists) == 1, f"want 1 wheel+1 sdist: {sorted(p.name for p in outdir.iterdir())}"
     assert EXPECTED_VERSION in wheels[0].name and EXPECTED_VERSION in sdists[0].name
     return {"wheel": wheels[0], "sdist": sdists[0], "outdir": outdir}
@@ -164,14 +164,14 @@ def test_skill_in_wheel_byte_identical(built_artifacts: dict[str, Path]) -> None
     assert not [p for p in expected if Path(p).name == "evaluation.md"]
     with zipfile.ZipFile(built_artifacts["wheel"]) as zf:
         names = zf.namelist()
-        prefix = "agent_session_control/skills/agent-session-control/"
+        prefix = "seshctl/skills/seshctl/"
         assert not [n for n in names if n.startswith(prefix) and Path(n).name == "evaluation.md"], (
             "assessment fixture tests/fixtures/skill/evaluation.md must not ship in wheel skill resources"
         )
         for rel in expected:
-            member = "agent_session_control/skills/agent-session-control/" + rel
+            member = "seshctl/skills/seshctl/" + rel
             assert member in names, f"wheel must contain packaged {rel}"
-            assert zf.read(member) == (REPO / "skills" / "agent-session-control" / rel).read_bytes(), (
+            assert zf.read(member) == (REPO / "skills" / "seshctl" / rel).read_bytes(), (
                 f"wheel bytes differ for {rel}"
             )
 
@@ -185,16 +185,16 @@ def test_skill_in_sdist_byte_identical(built_artifacts: dict[str, Path]) -> None
         names = tf.getnames()
         top = names[0].split("/")[0] if names else ""
         assert EXPECTED_VERSION in top, f"sdist top dir must carry version: {top}"
-        skill_prefix = f"{top}/skills/agent-session-control/"
+        skill_prefix = f"{top}/skills/seshctl/"
         assert not [n for n in names if n.startswith(skill_prefix) and Path(n).name == "evaluation.md"], (
             "assessment fixture tests/fixtures/skill/evaluation.md must not ship in sdist skill resources"
         )
         for rel in expected:
-            member = f"{top}/skills/agent-session-control/{rel}"
+            member = f"{top}/skills/seshctl/{rel}"
             assert member in names, f"sdist must contain packaged {rel}"
             extracted = tf.extractfile(member)
             assert extracted is not None, member
-            assert extracted.read() == (REPO / "skills" / "agent-session-control" / rel).read_bytes(), (
+            assert extracted.read() == (REPO / "skills" / "seshctl" / rel).read_bytes(), (
                 f"sdist bytes differ for {rel}"
             )
 
@@ -206,7 +206,7 @@ def test_wheel_metadata_names_extras(built_artifacts: dict[str, Path]) -> None:
     assert f"Version: {EXPECTED_VERSION}" in meta
     assert "Provides-Extra: history" in meta and "Provides-Extra: acp" in meta
     assert "agent-client-protocol" in meta
-    assert "Requires-Dist: sesskit" not in meta
+    assert "Requires-Dist: seshkit" not in meta
 
 
 def _venv_python_for(tmp: Path) -> str:
@@ -256,7 +256,7 @@ def test_clean_installed_skill_resources_byte_identical(built_artifacts: dict[st
         )
     assert install.returncode == 0, install.stderr[-2000:]
     probe = subprocess.run(
-        [venv_python, "-c", "import agent_session_control as a; print(a.__file__); print(a.__version__)"],
+        [venv_python, "-c", "import seshctl as a; print(a.__file__); print(a.__version__)"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -277,15 +277,15 @@ def test_clean_installed_skill_resources_byte_identical(built_artifacts: dict[st
     assert "references/mcp.md" in [p.replace("\\", "/") for p in expected]
     assert not [p for p in expected if Path(p).name == "evaluation.md"]
     pkg_dir = Path(lines[0]).parent
-    skill_base = pkg_dir / "skills" / "agent-session-control"
+    skill_base = pkg_dir / "skills" / "seshctl"
     assert not (skill_base / "evaluation.md").is_file()
     assert not (skill_base / "references" / "evaluation.md").is_file(), (
         "assessment fixture tests/fixtures/skill/evaluation.md must not ship in wheel skill resources"
     )
     for rel in expected:
-        installed = pkg_dir / "skills" / "agent-session-control" / rel
+        installed = pkg_dir / "skills" / "seshctl" / rel
         assert installed.is_file(), f"installed wheel must carry {rel}"
-        assert installed.read_bytes() == (REPO / "skills" / "agent-session-control" / rel).read_bytes(), (
+        assert installed.read_bytes() == (REPO / "skills" / "seshctl" / rel).read_bytes(), (
             f"installed bytes differ for {rel}"
         )
 
@@ -306,7 +306,7 @@ def test_release_helpers_use_file_uri_and_digests() -> None:
         "release.py must verify plain-pip file:// installs"
     )
     assert "_clean_install_plain_pip" in check, "check.py must verify plain-pip file:// installs"
-    assert "asc-consumer-probe-" in check, "consumer probe must use unique owned temp, no fixed /tmp path"
+    assert "seshctl-consumer-probe-" in check, "consumer probe must use unique owned temp, no fixed /tmp path"
     assert "audit_trail" in check and "run.create" in check, "consumer probe must assert the audit row"
 
 
@@ -420,8 +420,8 @@ def test_publish_manifest_shell_roundtrip_regression(tmp_path: Path) -> None:
     case = tmp_path / "manifest-case"
     dist = case / "dist"
     dist.mkdir(parents=True)
-    wheel_name = f"agent_session_control-{EXPECTED_VERSION}-py3-none-any.whl"
-    sdist_name = f"agent_session_control-{EXPECTED_VERSION}.tar.gz"
+    wheel_name = f"seshctl-{EXPECTED_VERSION}-py3-none-any.whl"
+    sdist_name = f"seshctl-{EXPECTED_VERSION}.tar.gz"
     (dist / wheel_name).write_bytes(b"wheel-bytes")
     (dist / sdist_name).write_bytes(b"sdist-bytes")
     # scripts/release.py shape: basenames only, exactly wheel+sdist.
@@ -497,14 +497,14 @@ def test_publish_tag_never_interpolates_in_run() -> None:
 
 def test_ci_no_live_selection_and_tmux() -> None:
     text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "uv sync --group dev --all-extras" in text, "history/acp extras are required to import sesskit/acp"
+    assert "uv sync --group dev --all-extras" in text, "history/acp extras are required to import seshkit/acp"
     assert "tmux" in text and "tmux -V" in text, "tmux backend dependency must install per-OS"
     assert "command -v tmux" in text, "tmux install must be check-first (preinstalled must not error)"
     assert "brew install tmux" in text
     assert "scripts/check.py --ci" in text, "CI gate must use the explicit no-credential selection"
     assert '"not live"' in text or "'not live'" in text or '-m "not live"' in text or "-m 'not live'" in text
     assert "workflow_dispatch" in text, "live job stays manual"
-    assert "x0c/agent-session-control" in text, "live job is canonical-repo-only, never forks"
+    assert "x0c/seshctl" in text, "live job is canonical-repo-only, never forks"
 
 
 def test_example_plans_and_cli_envelope(tmp_path: Path) -> None:
@@ -543,7 +543,7 @@ def test_console_script_alias_matches_wheel_entry_points(built_artifacts: dict[s
 
     declared = _project_scripts()
     assert declared, "pyproject must declare [project.scripts]"
-    assert declared.get("agent-session-control") == "agent_session_control.cli:main", declared
+    assert declared.get("seshctl") == "seshctl.cli:main", declared
     with zipfile.ZipFile(built_artifacts["wheel"]) as zf:
         ep_name = next((n for n in zf.namelist() if n.endswith(".dist-info/entry_points.txt")), None)
         assert ep_name is not None, "wheel must ship entry_points.txt for the console alias"
@@ -566,7 +566,7 @@ def test_resolved_containment_survives_symlinked_prefix(tmp_path: Path) -> None:
         alias.symlink_to(real, target_is_directory=True)
     except OSError:
         pytest.skip("symlinks unavailable on this platform")
-    tmp_view = alias / "venv"  # unresolved tmp, like macOS /var/.../asc-clean-core-xxx
+    tmp_view = alias / "venv"  # unresolved tmp, like macOS /var/.../seshctl-clean-core-xxx
     # The interpreter reports the resolved location (/private/var/... form).
     reported = (tmp_view / "lib" / "python3.12" / "site-packages" / "pkg" / "__init__.py").resolve()
     assert not str(reported).startswith(str(tmp_view)), "model must reproduce the macOS prefix fault"
@@ -578,10 +578,10 @@ def test_workflow_example_path_prepares_owned_dir() -> None:
     """Structural: CI must create the example --cwd (unique, owned, cleaned) instead of a bare path."""
     text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "examples/basic_control.py" in text
-    assert "mkdir -p" in text and "asc-ci-proj" in text, "workflow must prepare the example project dir"
+    assert "mkdir -p" in text and "seshctl-ci-proj" in text, "workflow must prepare the example project dir"
     assert "${{ matrix.python }}" in text, "prepared dir must be unique per interpreter job"
     assert "trap" in text and "rm -rf" in text, "prepared dir must be cleaned even when the example fails"
-    assert "--cwd ${{ runner.temp }}/asc-ci-proj" not in text, "workflow must not pass a bare unprepared path"
+    assert "--cwd ${{ runner.temp }}/seshctl-ci-proj" not in text, "workflow must not pass a bare unprepared path"
 
 
 def test_example_refuses_absent_absolute_cwd(tmp_path: Path) -> None:
@@ -648,7 +648,7 @@ def test_installed_example_return_values_offline(built_artifacts: dict[str, Path
 
 def test_sdk_lifecycle_snippets_execute(tmp_path: Path) -> None:
     """Executed SDK snippets with bounded fixtures: redaction + audited store, public API only."""
-    from agent_session_control import RunStore, build_create_plan
+    from seshctl import RunStore, build_create_plan
 
     project = str(tmp_path / "project")
     (tmp_path / "project").mkdir()

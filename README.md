@@ -1,13 +1,13 @@
-# Agent Session Control
+# SeshCtl
 
 **Languages:** English | [简体中文](README.zh-CN.md)
 
 Launch and track local **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor**, **Pi**, and **Antigravity** coding-agent sessions from Python: pure launch plans, best-effort session start with runtime fallback, audited runs, and per-session stdio MCP wiring. Also ships an [agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol) (ACP) adapter.
 
-This is a **Python library + JSON CLI + ACP adapter** — not a TUI, not a session manager, not a history parser (history observation is delegated to [SessKit](https://github.com/x0c/sesskit)).
+This is a **Python library + JSON CLI + ACP adapter** — not a TUI, not a session manager, not a history parser (history observation is delegated to [SeshKit](https://github.com/x0c/seshkit)).
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/x0c/agent-session-control/actions/workflows/ci.yml/badge.svg)](https://github.com/x0c/agent-session-control/actions/workflows/ci.yml)
+[![CI](https://github.com/x0c/seshctl/actions/workflows/ci.yml/badge.svg)](https://github.com/x0c/seshctl/actions/workflows/ci.yml)
 
 Status: 0.1.5 (see [docs/INTEGRATION.md](docs/INTEGRATION.md) and [docs/CONTRACT.md](docs/CONTRACT.md)). Per-runtime limits are listed below.
 
@@ -18,35 +18,35 @@ are out of scope — no version sniffing, no legacy branches.
 
 ## Install
 
-Install the fixed wheel from the [GitHub release](https://github.com/x0c/agent-session-control/releases/tag/v0.1.5) in your project's virtual environment. PyPI only carries the historical 0.1.1/0.1.2 uploads.
+Install the fixed wheel from the [GitHub release](https://github.com/x0c/seshctl/releases/tag/v0.1.5) in your project's virtual environment. PyPI only carries the historical 0.1.1/0.1.2 uploads.
 
 Requires **Python 3.10–3.14 (3.12 recommended)**. Default tmux backend runs on **macOS and Linux**; Windows/WSL are not supported. A Homebrew `python3` may be 3.15, which the optional `agent-client-protocol` SDK excludes — use a 3.10–3.14 interpreter for the `acp` extra.
 
 ```bash
 VERSION=0.1.5
-BASE=https://github.com/x0c/agent-session-control/releases/download/v${VERSION}
-WHEEL="agent-session-control @ ${BASE}/agent_session_control-${VERSION}-py3-none-any.whl"
+BASE=https://github.com/x0c/seshctl/releases/download/v${VERSION}
+WHEEL="seshctl @ ${BASE}/seshctl-${VERSION}-py3-none-any.whl"
 
 # Core only: plans, store, correlation, JSON CLI (stdlib only).
 python -m pip install "${WHEEL}"
 
 # Observing controller (`history` is kept as a zero-dependency compatibility
-# extra; native-history observation invokes standalone `sesskit >= 0.3.20` on PATH).
+# extra; native-history observation invokes standalone `seshkit >= 0.3.20` on PATH).
 python -m pip install "${WHEEL}[history]"
 
 # ACP adapter over the observing controller (default full setup).
 python -m pip install "${WHEEL}[history,acp]"
 
-python -c "import agent_session_control; print(agent_session_control.__version__)"
+python -c "import seshctl; print(seshctl.__version__)"
 ```
 
 Need a virtual environment first? Run `python3 -m venv .venv && . .venv/bin/activate`.
 
-The same [wheel and source archive](https://github.com/x0c/agent-session-control/releases/tag/v0.1.5) are also available on GitHub with SHA256 checksums.
+The same [wheel and source archive](https://github.com/x0c/seshctl/releases/tag/v0.1.5) are also available on GitHub with SHA256 checksums.
 
 ## What works today (tested)
 
-- **Pure launch plans** (`agent_session_control.runtime`): `build_create_plan`
+- **Pure launch plans** (`seshctl.runtime`): `build_create_plan`
   and `build_resume_plan` for the six built-in runtimes (`claude`, `codex`,
   `opencode`, `cursor`, `pi`, `antigravity`) plus explicit third-party
   `RuntimeProfile` registration. Plans are immutable argv arrays — building
@@ -54,7 +54,7 @@ The same [wheel and source archive](https://github.com/x0c/agent-session-control
   sends a model request. Caller defaults are preserved (no model flag, no
   approval relaxation unless requested). Unsupported options fail before
   launch instead of silently degrading.
-- **Best-effort session start** (`agent_session_control.besteffort`): `session create`
+- **Best-effort session start** (`seshctl.besteffort`): `session create`
   with `--runtime` omitted tries candidates in registry order — availability-gated,
   per-runtime backoff retries, cross-runtime fallback — and an optional `--prompt`
   submits the first turn through the durable path inside a bounded confirm window
@@ -69,28 +69,28 @@ The same [wheel and source archive](https://github.com/x0c/agent-session-control
   `plan.env`, redacted from every display projection. `cursor`, `pi`, and
   `antigravity` read MCP servers only from persistent config files, so
   per-launch servers are refused as `unsupported` (no silent downgrade).
-- **Durable audited runs** (`agent_session_control.store`): `RunStore` with
+- **Durable audited runs** (`seshctl.store`): `RunStore` with
   same-transaction actor audit, immutable idempotency keys, cross-process
   admission through `UNIQUE` constraints, per-namespace database files,
   configurable root and supervisor identity. Reads never create storage.
-- **Evidence correlation** (`agent_session_control.correlation`): `marker`,
+- **Evidence correlation** (`seshctl.correlation`): `marker`,
   `wire_prompt`, `own_message`, `correlate`, `build_result`. Only native
   user-message evidence establishes input recording. Missing usage stays
   `null`; repeated usage observations are deduplicated, never summed into
   a fake billing total. `completed` means the correlated turn ended, never
   that a task passed acceptance.
-- **Shared models and port** (`agent_session_control.models`):
+- **Shared models and port** (`seshctl.models`):
   `SessionHandle`, `ControlEvent`, `RunResult`, prompt-block helpers
   (canonical `text` + `resource_link`), and the async `SessionController`
   port consumed by the engine `LocalController`, the JSON CLI and the ACP
   adapter.
-- **Stable errors** (`agent_session_control.errors`): `ControlError` with
+- **Stable errors** (`seshctl.errors`): `ControlError` with
   stable codes, observable fields and exit codes, plus the `{ok, data,
   error, meta}` envelope helpers used by the CLI.
 
 Core imports need only the standard library. Optional extras:
 
-- `history`: zero-dependency compatibility extra (native-history observation invokes the standalone `sesskit >= 0.3.20` CLI on `PATH`).
+- `history`: zero-dependency compatibility extra (native-history observation invokes the standalone `seshkit >= 0.3.20` CLI on `PATH`).
 - `acp`: official `agent-client-protocol >=0.12.1,<0.13` for the ACP adapter.
 
 ## Quick use
@@ -98,14 +98,14 @@ Core imports need only the standard library. Optional extras:
 One command, no runtime choice — best-effort start with backoff and fallback:
 
 ```sh
-python -m agent_session_control session create --cwd /path/to/project \
+python -m seshctl session create --cwd /path/to/project \
   --prompt "fix the login retry" --json
 # data.attempts records every candidate step; data.run.state is
 # completed | running (still working) | interrupted | unknown (unattributed).
 ```
 
 ```python
-from agent_session_control import build_create_plan, build_resume_plan, runtime_profile
+from seshctl import build_create_plan, build_resume_plan, runtime_profile
 
 # Approval is never relaxed by default: auto_approve=False. Pass
 # auto_approve=True only when the host's explicit policy allows it.
@@ -128,9 +128,9 @@ print(runtime_profile("cursor"))  # capabilities, interrupt keys, limitations
 ```
 
 ```python
-from agent_session_control import RunStore
+from seshctl import RunStore
 
-store = RunStore()  # ~/.config/agent-session-control/control/runs.sqlite3
+store = RunStore()  # ~/.config/seshctl/control/runs.sqlite3
 record, created = store.create(
     "local-user",
     "request-key-1",
@@ -145,12 +145,12 @@ SDK lifecycle (live; spends quota, needs runtime login):
 import asyncio
 import tempfile
 from pathlib import Path
-from agent_session_control.controller import LocalController
+from seshctl.controller import LocalController
 
 
 async def main() -> None:
     # Selected temp project + isolated control root: never a fixed /tmp path.
-    with tempfile.TemporaryDirectory(prefix="asc-sdk-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="seshctl-sdk-") as scratch:
         project = str(Path(scratch, "project"))
         Path(project).mkdir(parents=True, exist_ok=True)
         controller = LocalController(root=str(Path(scratch, "control")), namespace="demo")
@@ -178,14 +178,14 @@ asyncio.run(main())
 JSON CLI (machine envelope on stdout; ACP owns its own stdout):
 
 ```sh
-python -m agent_session_control version --json
-# {"ok": true, "data": {"package": "agent-session-control", "version": "0.1.5", ...}, "error": null, "meta": {...}}
+python -m seshctl version --json
+# {"ok": true, "data": {"package": "seshctl", "version": "0.1.5", ...}, "error": null, "meta": {...}}
 
-python -m agent_session_control plan create --runtime codex --cwd /tmp/demo-proj --json
+python -m seshctl plan create --runtime codex --cwd /tmp/demo-proj --json
 # {"ok": true, "data": {"dry_run": true, "status": "planned",
 #   "launch": {"argv": ["codex"], "cwd": "/tmp/demo-proj", "env_keys": []}}, ...}
 
-python -m agent_session_control session create --runtime codex --cwd /tmp/demo-proj \
+python -m seshctl session create --runtime codex --cwd /tmp/demo-proj \
   --dry-run --json --root /tmp/demo-control
 # {"ok": true, "data": {"dry_run": true, "status": "planned", "session": {...}}, ...}
 ```
@@ -193,7 +193,7 @@ python -m agent_session_control session create --runtime codex --cwd /tmp/demo-p
 ACP adapter (one runtime per invocation; protocol messages only on stdout):
 
 ```sh
-python -m agent_session_control acp --runtime codex --root /tmp/demo-control --namespace demo
+python -m seshctl acp --runtime codex --root /tmp/demo-control --namespace demo
 ```
 
 See [docs/INTEGRATION.md](docs/INTEGRATION.md) for adoption recipes, isolated
@@ -225,12 +225,12 @@ executable presence only — never login, quota, or model entitlement.
 Unavailable login/quota surface as explicit limits, not passes.
 
 Companion Skill: agents driving this library should install
-[`agent-session-control`](https://github.com/x0c/agent-session-control/blob/v0.1.5/skills/agent-session-control/SKILL.md)
-([`references/mcp.md`](https://github.com/x0c/agent-session-control/blob/v0.1.5/skills/agent-session-control/references/mcp.md)),
-shipped in the wheel at `agent_session_control/skills/agent-session-control`:
+[`seshctl`](https://github.com/x0c/seshctl/blob/v0.1.5/skills/seshctl/SKILL.md)
+([`references/mcp.md`](https://github.com/x0c/seshctl/blob/v0.1.5/skills/seshctl/references/mcp.md)),
+shipped in the wheel at `seshctl/skills/seshctl`:
 
 ```sh
-npx skills add x0c/agent-session-control@v0.1.5 --skill agent-session-control
+npx skills add x0c/seshctl@v0.1.5 --skill seshctl
 ```
 
 The Skill teaches the existing JSON CLI lifecycle (plan/host/observe/release);
@@ -240,7 +240,7 @@ it adds no new lifecycle.
 
 | Tool | Role | Relation |
 |---|---|---|
-| [SessKit](https://github.com/x0c/sesskit) | Native-history observation (standalone `sesskit >= 0.3.20` CLI) | Invoked via `PATH` or `SESSKIT_BIN`; zero Python package dependency |
+| [SeshKit](https://github.com/x0c/seshkit) | Native-history observation (standalone `seshkit >= 0.3.20` CLI) | Invoked via `PATH` or `SESHKIT_BIN`; zero Python package dependency |
 | [agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol) | ACP wire protocol + Python SDK (`acp` extra, `>=0.12.1,<0.13`) | Consumed from PyPI; adapter serves one runtime per invocation |
 | `tmux` | Default terminal backend (macOS/Linux) | External dependency; installed per-OS in CI |
 

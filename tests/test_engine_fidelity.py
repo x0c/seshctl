@@ -22,10 +22,10 @@ sys.path.insert(0, os.path.join(_HERE, "fixtures", "engine"))
 
 import fakes  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control import correlation as C  # noqa: E402
-from agent_session_control import history as H  # noqa: E402
-from agent_session_control.controller import LocalController  # noqa: E402
-from agent_session_control.supervisor import (  # noqa: E402
+from seshctl import correlation as C  # noqa: E402
+from seshctl import history as H  # noqa: E402
+from seshctl.controller import LocalController  # noqa: E402
+from seshctl.supervisor import (  # noqa: E402
     SupervisorRunner,
     _publish_new_events,
     run_supervisor,
@@ -223,7 +223,7 @@ def test_live_store_watch_wait_lossless_cumulative_duplicate(tmp_path):
                 return {"session": dict(session)}
 
             def observe(self, reader, run_id, base_seq, events, runtime=""):
-                from agent_session_control.history import make_marker
+                from seshctl.history import make_marker
 
                 self.calls += 1
                 user = _ns_event(
@@ -328,7 +328,7 @@ def test_tool_only_stream_lossless_via_production_wait(tmp_path):
                 return {"session": dict(session)}
 
             def observe(self, reader, run_id, base_seq, events, runtime=""):
-                from agent_session_control.history import make_marker
+                from seshctl.history import make_marker
 
                 user = _ns_event(
                     20,
@@ -396,7 +396,7 @@ def test_mixed_attribution_stays_unknown_but_store_lossless(tmp_path):
                 return {"session": dict(session)}
 
             def observe(self, reader, run_id, base_seq, events, runtime=""):
-                from agent_session_control.history import make_marker
+                from seshctl.history import make_marker
 
                 user = _ns_event(
                     30,
@@ -595,7 +595,7 @@ def test_long_final_answer_exact_watch_wait_values(tmp_path):
                 return {"session": dict(session)}
 
             def observe(self, reader, run_id, base_seq, events, runtime=""):
-                from agent_session_control.history import make_marker
+                from seshctl.history import make_marker
 
                 user = _ns_event(
                     40,
@@ -689,7 +689,7 @@ def test_recovery_no_repeated_effects_and_no_duplicate_store_events(tmp_path):
 
 
 def _real_store(tmp_path, namespace="test"):
-    from agent_session_control.store import RunStore
+    from seshctl.store import RunStore
 
     return RunStore(str(tmp_path / "control"), namespace=namespace)
 
@@ -906,7 +906,7 @@ def test_real_store_supervisor_watch_path_genuine_dataclass(tmp_path):
     """Supervisor->RunStore->watch with genuine nested dataclass payloads."""
 
     async def go():
-        from agent_session_control.store import RunStore
+        from seshctl.store import RunStore
 
         root = str(tmp_path / "control")
         store = RunStore(root, namespace="test")
@@ -924,7 +924,7 @@ def test_real_store_supervisor_watch_path_genuine_dataclass(tmp_path):
                 return {"session": dict(session)}
 
             def observe(self, reader, run_id, base_seq, events, runtime=""):
-                from agent_session_control.history import make_marker
+                from seshctl.history import make_marker
 
                 user = _ns_event(
                     80,
@@ -1101,7 +1101,7 @@ def test_durable_publish_deep_falsy_json_safe_success_via_watch(tmp_path):
     """Deep nesting with falsy leaves survives native/store/watch exactly."""
 
     async def go():
-        from agent_session_control.store import RunStore
+        from seshctl.store import RunStore
 
         root = str(tmp_path / "control")
         store = RunStore(root, namespace="test")
@@ -1125,7 +1125,7 @@ def test_durable_publish_deep_falsy_json_safe_success_via_watch(tmp_path):
                 return {"session": dict(session)}
 
             def observe(self, reader, run_id, base_seq, events, runtime=""):
-                from agent_session_control.history import make_marker
+                from seshctl.history import make_marker
 
                 user = _ns_event(
                     90,

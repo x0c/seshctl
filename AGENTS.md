@@ -11,23 +11,23 @@ Read documents whose described content is relevant before decisions or changes.
 - [Design](docs/DESIGN.md): Approved scope, ownership, reference reuse, dependency direction, parallel file ownership and acceptance.
 - [Contract](docs/CONTRACT.md): Public models/controller port, full-fidelity versus bounded projections, errors and source-host compatibility.
 - [Integration](docs/INTEGRATION.md): Distribution, SDK/CLI adoption, companion Skill acceptance and verification limits.
-- [Backends](docs/BACKENDS.md): Terminal control, SessKit observation, ownership and runtime coverage.
+- [Backends](docs/BACKENDS.md): Terminal control, SeshKit observation, ownership and runtime coverage.
 - [ACP](docs/ACP.md): Released protocol/schema baseline, capability mapping, SDK differences and protocol acceptance.
-- [Rust Rewrite](docs/RUST_REWRITE_DESIGN.md): Full Rust workspace rewrite (`asc-core`, `asc-cli`, `asc-acp`), `sesskit-core` integration, M1–M5 roadmap and parity gates.
+- [Rust Rewrite](docs/RUST_REWRITE_DESIGN.md): Full Rust workspace rewrite (`seshctl-core`, `seshctl-cli`, `seshctl-acp`), `seshkit-core` integration, M1–M5 roadmap and parity gates.
 - [Security](SECURITY.md): Supported security-fix versions, private reporting and evidence redaction.
 - Local `TASKBOARD.md` (ignored, created when needed): Active work ownership only; no public task history.
 
 ## Boundaries
 
-- No dependency on a downstream host, its paths, environment-variable prefixes, UI, configuration, titles, notifications, transport or policy. Native history parsing belongs to SessKit and must not be duplicated.
+- No dependency on a downstream host, its paths, environment-variable prefixes, UI, configuration, titles, notifications, transport or policy. Native history parsing belongs to SeshKit and must not be duplicated.
 - Default core imports are lightweight and side-effect free. Generating a launch plan, reading status or describing capabilities never starts a process, creates storage, installs software or sends model requests.
 - Separate native conversation identity, controlled execution instance, delegated run and request idempotency. Never guess ownership from cwd, newest file, a truncated ID or a saved PID alone.
 - Launch through argv arrays, preserve model/account defaults unless explicitly overridden, inject approval policy only when requested by the host, and never edit global runtime configuration for a session.
 - Unknown delivery is not retry permission. No universal exactly-once claim spans storage and terminal input. Cancellation request, confirmed interruption, process stop, detach and history deletion are distinct; this package does not delete native histories.
 - Every persisted user-content change and operation transition records actor/action/target/timestamp audit in the same transaction. Same-user namespaces prevent mistakes, not hostile-tenant isolation.
 - Stable ACP v1 is the production protocol. The latest released schema baseline is pinned in docs/ACP.md; v2 draft features do not silently enter the v1 contract. Optional capabilities must reflect the actual selected backend/runtime. Do not claim compatibility from schema validation alone.
-- **Single evolution source of truth (Rust workspace):** `crates/asc-core`, `crates/asc-cli`, and `crates/asc-acp` are the sole actively developed implementation. Legacy Python sources (`src/agent_session_control/` and `pyproject.toml`, v0.1.5) are **frozen read-only archive** kept only for published `v0.1.5` wheel compatibility and differential parity; do not add new features or protocol extensions to `src/`.
-- **Storage boundary:** Downstream consumers must use `asc_core::storage::{StoragePaths, ReadOnlyControlStore}` (or `LocalController::storage_paths()` / `read_only_store()`) instead of hardcoding `sessions.sqlite3` or `runs.sqlite3` paths.
+- **Single evolution source of truth (Rust workspace):** `crates/seshctl-core`, `crates/seshctl-cli`, and `crates/seshctl-acp` are the sole actively developed implementation. Legacy Python sources (`src/seshctl/` and `pyproject.toml`, v0.1.5) are **frozen read-only archive** kept only for published `v0.1.5` wheel compatibility and differential parity; do not add new features or protocol extensions to `src/`.
+- **Storage boundary:** Downstream consumers must use `seshctl_core::storage::{StoragePaths, ReadOnlyControlStore}` (or `LocalController::storage_paths()` / `read_only_store()`) instead of hardcoding `sessions.sqlite3` or `runs.sqlite3` paths.
 - Work on the existing main checkout; no branches or worktrees for routine
   changes. UI work is excluded from this library.
 
@@ -39,5 +39,5 @@ A clean installed wheel and a repository-external consumer must demonstrate the 
 
 ## Remote
 
-Public source: `https://github.com/x0c/agent-session-control.git`.
+Public source: `https://github.com/x0c/seshctl.git`.
 The descriptive working name does not claim a unique trademark.

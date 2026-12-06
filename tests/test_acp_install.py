@@ -33,7 +33,7 @@ def run(
         xdg_holder = None
     else:
         # Unique owned XDG dir per invocation, removed afterwards.
-        xdg_holder = tempfile.TemporaryDirectory(prefix="asc-install-xdg-")
+        xdg_holder = tempfile.TemporaryDirectory(prefix="seshctl-install-xdg-")
         merged["XDG_CONFIG_HOME"] = xdg_holder.name
         if env:
             merged.update({k: v for k, v in env.items() if k != "XDG_CONFIG_HOME"})
@@ -58,12 +58,12 @@ def wheel_venv(tmp_path_factory: pytest.TempPathFactory) -> Path:
     build/install would prove nothing about the installed artifact."""
     if shutil.which("uv") is None:
         pytest.fail("uv is required for the isolated install check")
-    work = tmp_path_factory.mktemp("asc-install-wheel")
+    work = tmp_path_factory.mktemp("seshctl-install-wheel")
     (work / "dist").mkdir(parents=True)
     venv = work / "iw"
     build = run(sys.executable, "-m", "build", "--wheel", "--outdir", str(work / "dist"), cwd=REPO, timeout=300)
     assert build.returncode == 0, f"wheel build failed:\n{build.stderr[-2000:]}"
-    wheels = sorted((work / "dist").glob("agent_session_control-*.whl"))
+    wheels = sorted((work / "dist").glob("seshctl-*.whl"))
     assert wheels, "no wheel produced"
     # The wheel under test must be the CURRENT checkout artifact, never a
     # stale cached 0.1.0: read the intended version from pyproject and require
@@ -107,7 +107,7 @@ def _isolated_env() -> dict:
 
 
 def entry(venv: Path) -> list[str]:
-    exe = venv / "bin" / "agent-session-control"
+    exe = venv / "bin" / "seshctl"
     assert exe.exists()
     return [str(exe)]
 
@@ -119,7 +119,7 @@ def test_installed_module_path_and_version(wheel_venv: Path, tmp_path: Path) -> 
     venv_python = _venv_python(wheel_venv)
     assert Path(venv_python).is_file()
     proc = subprocess.run(
-        [venv_python, "-c", "import agent_session_control as a; print(a.__file__); print(a.__version__)"],
+        [venv_python, "-c", "import seshctl as a; print(a.__file__); print(a.__version__)"],
         capture_output=True,
         text=True,
         cwd=str(tmp_path),
@@ -144,7 +144,7 @@ def test_installed_version_describe_doctor(wheel_venv: Path, tmp_path: Path) -> 
     proc = run(*entry(wheel_venv), "version", "--json", env=env, cwd=tmp_path)
     assert proc.returncode == 0, proc.stderr
     body = json.loads(proc.stdout)
-    assert body["ok"] is True and body["data"]["package"] == "agent-session-control"
+    assert body["ok"] is True and body["data"]["package"] == "seshctl"
     describe = run(*entry(wheel_venv), "describe", "--json", env=env, cwd=tmp_path)
     assert describe.returncode == 0
     assert [c["command"] for c in json.loads(describe.stdout)["data"]["commands"]]
@@ -280,7 +280,7 @@ def test_installed_stdio_handshake_production_engine(wheel_venv: Path, tmp_path:
             with pytest.raises(RequestError) as exc:
                 await asyncio.wait_for(
                     conn.new_session(
-                        "/tmp/asc-proj",
+                        "/tmp/seshctl-proj",
                         # Complete SDK entries: the official SDK
                         # silently drops incomplete ones (gap G7).
                         mcp_servers=[

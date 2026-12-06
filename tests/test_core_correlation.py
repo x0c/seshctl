@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_session_control.correlation import (
+from seshctl.correlation import (
     DEFAULT_NAMESPACE,
     build_result,
     compact_event,
@@ -16,7 +16,7 @@ from agent_session_control.correlation import (
     validate_prompt,
     wire_prompt,
 )
-from agent_session_control.errors import ControlError
+from seshctl.errors import ControlError
 
 
 @dataclasses.dataclass(frozen=True)

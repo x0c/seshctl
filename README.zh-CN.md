@@ -1,13 +1,13 @@
-# Agent Session Control
+# SeshCtl
 
 **语言：** [English](README.md) | 简体中文
 
 从 Python 启动并跟踪本机 **Claude Code**、**Codex CLI**、**OpenCode**、**Cursor**、**Pi** 与 **Antigravity** 编码助手会话：纯启动计划、带 runtime 兜底的最简会话开启、可审计运行、按会话 stdio MCP 接线，并自带 [agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol)（ACP）适配器。
 
-这是 **Python 库 + JSON 命令行 + ACP 适配器**，不是终端界面、不是会话管理器、也不是历史解析器（历史观测委托给 [SessKit](https://github.com/x0c/sesskit)）。
+这是 **Python 库 + JSON 命令行 + ACP 适配器**，不是终端界面、不是会话管理器、也不是历史解析器（历史观测委托给 [SeshKit](https://github.com/x0c/seshkit)）。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/x0c/agent-session-control/actions/workflows/ci.yml/badge.svg)](https://github.com/x0c/agent-session-control/actions/workflows/ci.yml)
+[![CI](https://github.com/x0c/seshctl/actions/workflows/ci.yml/badge.svg)](https://github.com/x0c/seshctl/actions/workflows/ci.yml)
 
 状态：0.1.5（见 [docs/INTEGRATION.md](docs/INTEGRATION.md) 与 [docs/CONTRACT.md](docs/CONTRACT.md)）。各运行时限制见下文。
 
@@ -17,41 +17,41 @@ OpenCode 1.19.5、Cursor agent 2026.09.23-86fc751、Pi 1.5.2。仅支持各运�
 
 ## 安装
 
-请在项目的虚拟环境中，从 [GitHub 发布页](https://github.com/x0c/agent-session-control/releases/tag/v0.1.5) 安装固定 wheel；PyPI 仅有历史版本 0.1.1/0.1.2。
+请在项目的虚拟环境中，从 [GitHub 发布页](https://github.com/x0c/seshctl/releases/tag/v0.1.5) 安装固定 wheel；PyPI 仅有历史版本 0.1.1/0.1.2。
 
 需要 **Python 3.10–3.14（推荐 3.12）**。默认 tmux 后端运行于 **macOS 与 Linux**；Windows/WSL 不受支持。Homebrew 的 `python3` 可能是官方 `agent-client-protocol` SDK 不支持的 3.15——安装 `acp` extra 时请使用 3.10–3.14 解释器。
 
 ```bash
 VERSION=0.1.5
-BASE=https://github.com/x0c/agent-session-control/releases/download/v${VERSION}
-WHEEL="agent-session-control @ ${BASE}/agent_session_control-${VERSION}-py3-none-any.whl"
+BASE=https://github.com/x0c/seshctl/releases/download/v${VERSION}
+WHEEL="seshctl @ ${BASE}/seshctl-${VERSION}-py3-none-any.whl"
 
 # 仅核心：启动计划、存储、证据关联、JSON 命令行（仅标准库）。
 python -m pip install "${WHEEL}"
 
-# 可观测控制器（`history` 保留为空依赖兼容 extra；原生历史观测调用 PATH 上的独立 `sesskit >= 0.3.20` CLI）。
+# 可观测控制器（`history` 保留为空依赖兼容 extra；原生历史观测调用 PATH 上的独立 `seshkit >= 0.3.20` CLI）。
 python -m pip install "${WHEEL}[history]"
 
 # ACP 适配器（基于可观测控制器，默认完整安装）。
 python -m pip install "${WHEEL}[history,acp]"
 
-python -c "import agent_session_control; print(agent_session_control.__version__)"
+python -c "import seshctl; print(seshctl.__version__)"
 ```
 
 尚无虚拟环境时，先运行 `python3 -m venv .venv && . .venv/bin/activate`。
 
-GitHub 也提供相同的 [wheel 与源码归档](https://github.com/x0c/agent-session-control/releases/tag/v0.1.5)，并附有 SHA256 校验文件。
+GitHub 也提供相同的 [wheel 与源码归档](https://github.com/x0c/seshctl/releases/tag/v0.1.5)，并附有 SHA256 校验文件。
 
 ## 已支持功能（已测试）
 
-- **纯启动计划**（`agent_session_control.runtime`）：六个内置运行时
+- **纯启动计划**（`seshctl.runtime`）：六个内置运行时
   （`claude`、`codex`、`opencode`、`cursor`、`pi`、`antigravity`）的
   `build_create_plan` / `build_resume_plan`，以及第三方 `RuntimeProfile`
   显式注册。计划是不可变的 argv 数组——构造计划不会启动进程、修改存储、
   改全局配置或发起模型请求。调用方默认值会被保留（不传 model 就没有
   `--model`，不传 `auto_approve` 就不放行审批）。不支持的选项在启动前
   直接失败，不会静默降级。
-- **最简开启（尽力完成）**（`agent_session_control.besteffort`）：`session create`
+- **最简开启（尽力完成）**（`seshctl.besteffort`）：`session create`
   省略 `--runtime` 时按注册表顺序尝试候选——可用性门控、同一 runtime
   退避重试、跨 runtime 兜底；可选 `--prompt` 走持久化路径提交首轮，并在
   有界确认窗口内观察（登录/配额类快速失败会关闭会话并兜底下一个）。
@@ -62,23 +62,23 @@ GitHub 也提供相同的 [wheel 与源码归档](https://github.com/x0c/agent-s
   做过端到端证明（未改全局配置）。密钥不会进入 argv；真实值只走
   `plan.env`，且不在任何展示投影中出现。`cursor`、`pi` 与
   `antigravity` 只从持久配置文件读 MCP 服务，因此按启动配置会被明确拒绝（`unsupported`）。
-- **持久化审计运行**（`agent_session_control.store`）：`RunStore`，同一事务
+- **持久化审计运行**（`seshctl.store`）：`RunStore`，同一事务
   actor 审计、不可变幂等键、跨进程 `UNIQUE` 准入、按命名空间分库、
   可配置 root 与 supervisor 身份。只读访问不会创建存储。
-- **证据关联**（`agent_session_control.correlation`）：`marker` /
+- **证据关联**（`seshctl.correlation`）：`marker` /
   `wire_prompt` / `own_message` / `correlate` / `build_result`。只有原生
   用户消息证据能证明输入已记录。缺失用量保持 `null`；重复的用量观测去重，
   不会加总成虚假账单。`completed` 只表示关联回合结束，不表示任务通过验收。
-- **共享模型与端口**（`agent_session_control.models`）：`SessionHandle` /
+- **共享模型与端口**（`seshctl.models`）：`SessionHandle` /
   `ControlEvent` / `RunResult`、提示块辅助函数（标准 `text` +
   `resource_link`）与引擎 `LocalController`、JSON CLI、ACP 适配器共用的异步
   `SessionController` 端口。
-- **稳定错误**（`agent_session_control.errors`）：`ControlError`，构造器、
+- **稳定错误**（`seshctl.errors`）：`ControlError`，构造器、
   可观察字段与退出码稳定，另有 `{ok, data, error, meta}` 信封辅助函数。
 
 核心导入仅需标准库。可选 extra：
 
-- `history`：零依赖兼容 extra（原生历史观测直接调用 `PATH` 上的独立 `sesskit >= 0.3.20` CLI 二进制）。
+- `history`：零依赖兼容 extra（原生历史观测直接调用 `PATH` 上的独立 `seshkit >= 0.3.20` CLI 二进制）。
 - `acp`：ACP 适配器用官方 `agent-client-protocol >=0.12.1,<0.13`。
 
 ## 快速使用
@@ -86,14 +86,14 @@ GitHub 也提供相同的 [wheel 与源码归档](https://github.com/x0c/agent-s
 一条命令、不选 runtime——带退避重试与跨 runtime 兜底的最简开启：
 
 ```sh
-python -m agent_session_control session create --cwd /path/to/project \
+python -m seshctl session create --cwd /path/to/project \
   --prompt "fix the login retry" --json
 # data.attempts 记录每个候选的全部步骤；data.run.state 为
 # completed | running（仍在工作）| interrupted | unknown（归因不确定）。
 ```
 
 ```python
-from agent_session_control import build_create_plan, build_resume_plan, runtime_profile
+from seshctl import build_create_plan, build_resume_plan, runtime_profile
 
 # 审批默认永不放行：auto_approve=False。仅当宿主明确策略允许时才传 True。
 plan = build_create_plan("codex", "/path/to/project")
@@ -114,9 +114,9 @@ print(runtime_profile("cursor"))  # 能力、中断键、限制
 ```
 
 ```python
-from agent_session_control import RunStore
+from seshctl import RunStore
 
-store = RunStore()  # ~/.config/agent-session-control/control/runs.sqlite3
+store = RunStore()  # ~/.config/seshctl/control/runs.sqlite3
 record, created = store.create(
     "local-user",
     "request-key-1",
@@ -131,12 +131,12 @@ SDK 生命周期（live，会消耗模型配额，需要运行时登录）：
 import asyncio
 import tempfile
 from pathlib import Path
-from agent_session_control.controller import LocalController
+from seshctl.controller import LocalController
 
 
 async def main() -> None:
     # 选用临时项目 + 隔离控制根：永不使用固定 /tmp 路径。
-    with tempfile.TemporaryDirectory(prefix="asc-sdk-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="seshctl-sdk-") as scratch:
         project = str(Path(scratch, "project"))
         Path(project).mkdir(parents=True, exist_ok=True)
         controller = LocalController(root=str(Path(scratch, "control")), namespace="demo")
@@ -164,14 +164,14 @@ asyncio.run(main())
 JSON 命令行（stdout 为机器信封；ACP 拥有自己独立的 stdout）：
 
 ```sh
-python -m agent_session_control version --json
-# {"ok": true, "data": {"package": "agent-session-control", "version": "0.1.5", ...}, "error": null, "meta": {...}}
+python -m seshctl version --json
+# {"ok": true, "data": {"package": "seshctl", "version": "0.1.5", ...}, "error": null, "meta": {...}}
 
-python -m agent_session_control plan create --runtime codex --cwd /tmp/demo-proj --json
+python -m seshctl plan create --runtime codex --cwd /tmp/demo-proj --json
 # {"ok": true, "data": {"dry_run": true, "status": "planned",
 #   "launch": {"argv": ["codex"], "cwd": "/tmp/demo-proj", "env_keys": []}}, ...}
 
-python -m agent_session_control session create --runtime codex --cwd /tmp/demo-proj \
+python -m seshctl session create --runtime codex --cwd /tmp/demo-proj \
   --dry-run --json --root /tmp/demo-control
 # {"ok": true, "data": {"dry_run": true, "status": "planned", "session": {...}}, ...}
 ```
@@ -179,7 +179,7 @@ python -m agent_session_control session create --runtime codex --cwd /tmp/demo-p
 ACP 适配器（每次调用指定一个运行时；stdout 只有协议消息）：
 
 ```sh
-python -m agent_session_control acp --runtime codex --root /tmp/demo-control --namespace demo
+python -m seshctl acp --runtime codex --root /tmp/demo-control --namespace demo
 ```
 
 接入指南、隔离 root/命名空间与平台说明见
@@ -209,12 +209,12 @@ Headless 证明：对真实已安装 CLI 的一次性 stdio fixture
 模型权益。缺失的登录/配额会作为明确限制返回，不算通过。
 
 配套 Skill：使用本库的 agent 应安装
-[`agent-session-control`](https://github.com/x0c/agent-session-control/blob/v0.1.5/skills/agent-session-control/SKILL.md)
-（[`references/mcp.md`](https://github.com/x0c/agent-session-control/blob/v0.1.5/skills/agent-session-control/references/mcp.md)），
-随 wheel 发布于 `agent_session_control/skills/agent-session-control`：
+[`seshctl`](https://github.com/x0c/seshctl/blob/v0.1.5/skills/seshctl/SKILL.md)
+（[`references/mcp.md`](https://github.com/x0c/seshctl/blob/v0.1.5/skills/seshctl/references/mcp.md)），
+随 wheel 发布于 `seshctl/skills/seshctl`：
 
 ```sh
-npx skills add x0c/agent-session-control@v0.1.5 --skill agent-session-control
+npx skills add x0c/seshctl@v0.1.5 --skill seshctl
 ```
 
 该 Skill 仅说明既有 JSON CLI 生命周期（plan/host/observe/release），不新增生命周期。
@@ -223,7 +223,7 @@ npx skills add x0c/agent-session-control@v0.1.5 --skill agent-session-control
 
 | 工具 | 角色 | 关系 |
 |---|---|---|
-| [SessKit](https://github.com/x0c/sesskit) | 原生历史观测（独立 `sesskit >= 0.3.20` CLI） | 通过 `PATH` 调用外部原生二进制；无 Python 包依赖 |
+| [SeshKit](https://github.com/x0c/seshkit) | 原生历史观测（独立 `seshkit >= 0.3.20` CLI） | 通过 `PATH` 调用外部原生二进制；无 Python 包依赖 |
 | [agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol) | ACP 线协议 + Python SDK（`acp` extra，`>=0.12.1,<0.13`） | 从 PyPI 安装；适配器每次调用服务一个运行时 |
 | `tmux` | 默认终端后端（macOS/Linux） | 外部依赖；CI 按 OS 安装 |
 

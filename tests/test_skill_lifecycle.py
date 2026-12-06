@@ -30,9 +30,9 @@ sys.path.insert(0, str(FIX))
 
 from fake_controller import FakeController  # noqa: E402  # pyrefly: ignore[missing-import]
 
-from agent_session_control import cli as cli_mod  # noqa: E402
-from agent_session_control.errors import ControlError  # noqa: E402
-from agent_session_control.store import RunStore  # noqa: E402
+from seshctl import cli as cli_mod  # noqa: E402
+from seshctl.errors import ControlError  # noqa: E402
+from seshctl.store import RunStore  # noqa: E402
 
 
 def main_with_fake(argv: list[str], controller: FakeController, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:

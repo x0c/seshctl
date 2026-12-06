@@ -53,13 +53,13 @@ from real_helpers import (  # noqa: E402  # pyrefly: ignore[missing-import]
     mcp_profile,
 )
 
-from agent_session_control.acp import (  # noqa: E402
+from seshctl.acp import (  # noqa: E402
     ControlAgent,
     require_stdio_mcp_baseline,
     serve_stdio,
 )
-from agent_session_control.controller import LocalController  # noqa: E402
-from agent_session_control.errors import ControlError  # noqa: E402
+from seshctl.controller import LocalController  # noqa: E402
+from seshctl.errors import ControlError  # noqa: E402
 
 SCHEMA = json.loads((FIX / "schema-v1.27.0.json").read_text())
 
@@ -202,7 +202,7 @@ def test_control_agent_direct_use_ungated() -> None:
         agent = ControlAgent(RefusingPort(), "fake-test")
         resp = await agent.initialize(1)
         assert resp.protocol_version == 1
-        handle = await agent.new_session("/tmp/asc-proj")
+        handle = await agent.new_session("/tmp/seshctl-proj")
         assert handle.session_id.startswith("ses_")
 
     asyncio.run(go())
@@ -215,7 +215,7 @@ def test_cli_gate_child_fails_cleanly(tmp_path: Path) -> None:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "agent_session_control",
+            "seshctl",
             "acp",
             "--runtime",
             "cursor",
@@ -330,7 +330,7 @@ def test_cli_gate_unknown_runtime_child_sanitized(tmp_path: Path) -> None:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "agent_session_control",
+            "seshctl",
             "acp",
             "--runtime",
             "nope",
@@ -541,7 +541,7 @@ def test_real_stdio_load_replays_full_large_history(tmp_path: Path) -> None:
             assert by_id["call_base_2"] and all(b.get("status") == "failed" for b in by_id["call_base_2"])
             assert any(TOOL_ERR_SENTINEL in json.dumps(b.get("content", [])) for b in by_id["call_base_2"])
             # Full-fidelity tool payloads: native raw input/output ride the
-            # schema rawInput/rawOutput fields (genuine SessKit dataclass
+            # schema rawInput/rawOutput fields (genuine SeshKit dataclass
             # records projected losslessly by the production controller).
             starts_by_id: dict[str, list] = {}
             for b in starts:
@@ -727,7 +727,7 @@ def test_production_stream_tool_raw_payloads_lossless(tmp_path: Path) -> None:
     from genuine native dataclasses before appending) through the production
     controller/store: the wire must carry every available native detail on
     the schema fields, inventing none. The dataclass-to-projection step itself
-    is proven on the real stdio load path with genuine SessKit dataclasses.
+    is proven on the real stdio load path with genuine SeshKit dataclasses.
     """
 
     async def go() -> None:
@@ -852,7 +852,7 @@ def test_documented_client_recipe_executable(tmp_path: Path) -> None:
             self.updates.append((session_id, update))
 
     async def go() -> None:
-        tmp = Path(tempfile.mkdtemp(prefix="asc-acp-recipe-", dir=str(tmp_path)))
+        tmp = Path(tempfile.mkdtemp(prefix="seshctl-acp-recipe-", dir=str(tmp_path)))
         try:
             proj = tmp / "proj"
             proj.mkdir()
@@ -895,7 +895,7 @@ def test_jsonable_preserves_deep_and_falsy_and_rejects_unmappable() -> None:
     import dataclasses
     from types import SimpleNamespace
 
-    from agent_session_control.acp import (
+    from seshctl.acp import (
         _jsonable,
         _raw_input_of,
         _raw_output_of,
@@ -954,7 +954,7 @@ def test_error_text_either_only_shapes() -> None:
     """Either-only error records render without unguarded attribute reads."""
     from types import SimpleNamespace
 
-    from agent_session_control.acp import _error_text
+    from seshctl.acp import _error_text
 
     assert _error_text({"error": None}) is None
     assert _error_text({"error": "boom"}) == "boom"
@@ -1127,8 +1127,8 @@ def test_pkg_version_falls_back_to_canonical_without_distribution(
     """
     import importlib.metadata
 
-    from agent_session_control import __version__ as canonical
-    from agent_session_control.acp import AGENT_VERSION_FALLBACK, _pkg_version
+    from seshctl import __version__ as canonical
+    from seshctl.acp import AGENT_VERSION_FALLBACK, _pkg_version
 
     assert AGENT_VERSION_FALLBACK == canonical == "0.1.5"
 
@@ -1151,7 +1151,7 @@ def test_initialize_agent_info_version_without_distribution(monkeypatch: pytest.
     async def go() -> None:
         import importlib.metadata
 
-        from agent_session_control.acp import ControlAgent
+        from seshctl.acp import ControlAgent
 
         def _missing(_dist: str) -> str:
             raise importlib.metadata.PackageNotFoundError("no dist for test")
@@ -1163,7 +1163,7 @@ def test_initialize_agent_info_version_without_distribution(monkeypatch: pytest.
         assert resp.agent_info.version == "0.1.5"
         wire = dump(resp)
         assert wire["agentInfo"]["version"] == "0.1.5"
-        assert wire["agentInfo"]["name"] == "agent-session-control"
+        assert wire["agentInfo"]["name"] == "seshctl"
         validate("InitializeResponse", wire)
 
     asyncio.run(go())

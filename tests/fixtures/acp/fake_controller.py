@@ -29,11 +29,11 @@ import time
 import uuid
 from typing import Any
 
-from agent_session_control.errors import ControlError
-from agent_session_control.models import ControlEvent, RunResult, SessionHandle
+from seshctl.errors import ControlError
+from seshctl.models import ControlEvent, RunResult, SessionHandle
 
 
-def _handle(session_id: str, runtime: str = "fake-test", cwd: str = "/tmp/asc-proj") -> SessionHandle:
+def _handle(session_id: str, runtime: str = "fake-test", cwd: str = "/tmp/seshctl-proj") -> SessionHandle:
     return SessionHandle(
         id=session_id, runtime=runtime, cwd=cwd, native_id=f"native-{session_id}", instance_id=f"inst-{session_id}"
     )

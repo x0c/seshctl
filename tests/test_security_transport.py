@@ -19,8 +19,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from agent_session_control.runtime import build_create_plan, build_resume_plan  # noqa: E402
-from agent_session_control.terminal import TmuxBackend, TmuxError  # noqa: E402
+from seshctl.runtime import build_create_plan, build_resume_plan  # noqa: E402
+from seshctl.terminal import TmuxBackend, TmuxError  # noqa: E402
 
 needs_tmux = pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux is not installed")
 
@@ -87,13 +87,13 @@ def test_tmux_host_private_env_no_argv_leak_and_delivers(tmp_path):
     out = os.path.join(str(tmp_path), "out1.txt")
     code = (
         f"import os; open({out!r},'w',encoding='utf-8')"
-        ".write(os.environ.get('ASC_SEC','<m>')); import time; time.sleep(20)"
+        ".write(os.environ.get('SESHCTL_SEC','<m>')); import time; time.sleep(20)"
     )
     pane = backend.host(
         (sys.executable, "-c", code),
         runtime="echo",
         cwd=str(tmp_path),
-        env={"ASC_SEC": secret},
+        env={"SESHCTL_SEC": secret},
         ident=backend.new_ident(),
     )
     try:
@@ -125,7 +125,7 @@ def test_tmux_host_private_env_no_argv_leak_and_delivers(tmp_path):
         backend.close(pane)
     import glob as _glob
 
-    assert _glob.glob("/tmp/asc-env-*") == []
+    assert _glob.glob("/tmp/seshctl-env-*") == []
 
 
 @needs_tmux
@@ -136,25 +136,25 @@ def test_tmux_private_env_per_session_scope(tmp_path):
     secret_a = "scope-A-" + HOSTILE
     secret_b = "scope-B-🎉-different"
     code_a = (
-        f"import os; open({out_a!r},'w',encoding='utf-8').write(os.environ.get('ASC_SCOPE','<m>'));"
+        f"import os; open({out_a!r},'w',encoding='utf-8').write(os.environ.get('SESHCTL_SCOPE','<m>'));"
         " import time; time.sleep(20)"
     )
     code_b = (
-        f"import os; open({out_b!r},'w',encoding='utf-8').write(os.environ.get('ASC_SCOPE','<m>'));"
+        f"import os; open({out_b!r},'w',encoding='utf-8').write(os.environ.get('SESHCTL_SCOPE','<m>'));"
         " import time; time.sleep(20)"
     )
     pane_a = backend.host(
         (sys.executable, "-c", code_a),
         runtime="echo",
         cwd=str(tmp_path),
-        env={"ASC_SCOPE": secret_a},
+        env={"SESHCTL_SCOPE": secret_a},
         ident=backend.new_ident(),
     )
     pane_b = backend.host(
         (sys.executable, "-c", code_b),
         runtime="echo",
         cwd=str(tmp_path),
-        env={"ASC_SCOPE": secret_b},
+        env={"SESHCTL_SCOPE": secret_b},
         ident=backend.new_ident(),
     )
     try:
@@ -218,7 +218,7 @@ def test_tmux_timeout_message_never_carries_secrets(tmp_path, monkeypatch):
             (sys.executable, "-c", "pass"),
             runtime="echo",
             cwd=str(tmp_path),
-            env={"ASC_SEC": SECRET},
+            env={"SESHCTL_SEC": SECRET},
             ident="fixedident",
         )
     assert SECRET not in str(excinfo.value)
@@ -227,7 +227,7 @@ def test_tmux_timeout_message_never_carries_secrets(tmp_path, monkeypatch):
 
 # -- CLI file channel ---------------------------------------------------------
 
-EXE = [sys.executable, "-m", "agent_session_control"]
+EXE = [sys.executable, "-m", "seshctl"]
 
 
 def _run_cli(*argv, cwd=None, stdin_text=None):
@@ -235,7 +235,7 @@ def _run_cli(*argv, cwd=None, stdin_text=None):
     src = os.path.join(os.path.dirname(__file__), "..", "src")
     src = os.path.abspath(src)
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    env["XDG_CONFIG_HOME"] = "/tmp/asc-cli-sec-test"
+    env["XDG_CONFIG_HOME"] = "/tmp/seshctl-cli-sec-test"
     env["NO_COLOR"] = "1"
     return subprocess.run(
         [*EXE, *argv],
@@ -343,7 +343,7 @@ def test_cli_describe_lists_file_channel():
 
 
 def test_cli_mcp_file_oversized_and_stdin_oversized_refuse(tmp_path):
-    from agent_session_control.cli import MAX_MCP_FILE_CHARS
+    from seshctl.cli import MAX_MCP_FILE_CHARS
 
     proj = tmp_path / "proj"
     proj.mkdir()
@@ -459,7 +459,7 @@ def _unique_backend(tmp_path, tag):
 def test_preflight_oversized_and_unencodable_env_never_creates_pane(tmp_path):
     import glob as _glob
 
-    from agent_session_control.terminal import _ENV_RDV_MAX_BYTES
+    from seshctl.terminal import _ENV_RDV_MAX_BYTES
 
     backend = _unique_backend(tmp_path, "pre")
     calls: list[list[str]] = []
@@ -470,14 +470,14 @@ def test_preflight_oversized_and_unencodable_env_never_creates_pane(tmp_path):
         return orig(*args, **kwargs)
 
     backend._run = spy  # type: ignore[method-assign]
-    before = set(_glob.glob("/tmp/asc-env-*"))
+    before = set(_glob.glob("/tmp/seshctl-env-*"))
     huge = "H" * (_ENV_RDV_MAX_BYTES + 1)
     with pytest.raises(TmuxError) as exc:
         backend.host(
             (sys.executable, "-c", "pass"),
             runtime="echo",
             cwd=str(tmp_path),
-            env={"ASC_HUGE": huge},
+            env={"SESHCTL_HUGE": huge},
             ident=backend.new_ident(),
         )
     assert exc.value.code == "usage_error"
@@ -488,11 +488,11 @@ def test_preflight_oversized_and_unencodable_env_never_creates_pane(tmp_path):
             (sys.executable, "-c", "pass"),
             runtime="echo",
             cwd=str(tmp_path),
-            env={"ASC_BAD": lone_surrogate},
+            env={"SESHCTL_BAD": lone_surrogate},
             ident=backend.new_ident(),
         )
     assert calls == [], f"preflight must run before new-session, got {calls!r}"
-    assert set(_glob.glob("/tmp/asc-env-*")) == before
+    assert set(_glob.glob("/tmp/seshctl-env-*")) == before
 
 
 def test_handshake_replacement_never_killed_and_failed_cleanup_safe(tmp_path, monkeypatch):
@@ -550,9 +550,9 @@ def test_handshake_replacement_never_killed_and_failed_cleanup_safe(tmp_path, mo
     monkeypatch.setattr(_socket_mod, "socket", lambda *a, **k: _FakeListener())
     with pytest.raises(TmuxError) as exc:
         backend._host_with_private_env(
-            "asc-repl-pane",
+            "seshctl-repl-pane",
             [sys.executable, "-c", "pass"],
-            {"ASC_SEC": "v"},
+            {"SESHCTL_SEC": "v"},
             runtime="echo",
             cwd=str(tmp_path),
             ident="replident",
@@ -560,7 +560,7 @@ def test_handshake_replacement_never_killed_and_failed_cleanup_safe(tmp_path, mo
     assert exc.value.code == "already_hosted"
     assert accept_calls == [], "refusal must precede the rendezvous accept"
     assert kill_calls == [], f"replacement must not be killed, got {kill_calls!r}"
-    assert backend.registry.lookup("asc-repl-pane") is None
+    assert backend.registry.lookup("seshctl-repl-pane") is None
     # Failed cleanup path: witness still current but the signal cannot be
     # delivered; host must still report launch_failed, never success, never
     # adopt. Cleanup targets the pinned witnessed pid with signals, never a
@@ -594,9 +594,9 @@ def test_handshake_replacement_never_killed_and_failed_cleanup_safe(tmp_path, mo
     monkeypatch.setattr(os, "kill", fail_signal)
     with pytest.raises(TmuxError) as exc2:
         backend._host_with_private_env(
-            "asc-repl-pane2",
+            "seshctl-repl-pane2",
             [sys.executable, "-c", "pass"],
-            {"ASC_SEC": "v"},
+            {"SESHCTL_SEC": "v"},
             runtime="echo",
             cwd=str(tmp_path),
             ident="replident2",
@@ -686,9 +686,9 @@ def test_replacement_before_and_after_accept_sends_zero_secret_bytes(tmp_path, m
     monkeypatch.setattr(backend, "current_instance", lambda pane: replacement)
     with pytest.raises(TmuxError) as exc1:
         backend._host_with_private_env(
-            "asc-zero-pane1",
+            "seshctl-zero-pane1",
             [sys.executable, "-c", "pass"],
-            {"ASC_SEC": "before-accept-secret"},
+            {"SESHCTL_SEC": "before-accept-secret"},
             runtime="echo",
             cwd=str(tmp_path),
             ident="zeroident1",
@@ -697,7 +697,7 @@ def test_replacement_before_and_after_accept_sends_zero_secret_bytes(tmp_path, m
     assert listeners[0].accept_calls == 0, "refusal must precede the rendezvous accept"
     assert bytes(listeners[0].conn.sent) == b""
     assert kill_calls == []
-    assert backend.registry.lookup("asc-zero-pane1") is None
+    assert backend.registry.lookup("seshctl-zero-pane1") is None
 
     # Case 2: replacement appears between accept and send.
     backend2 = _unique_backend(tmp_path, "zero2")
@@ -713,9 +713,9 @@ def test_replacement_before_and_after_accept_sends_zero_secret_bytes(tmp_path, m
     monkeypatch.setattr(backend2, "current_instance", fake_instance)
     with pytest.raises(TmuxError) as exc2:
         backend2._host_with_private_env(
-            "asc-zero-pane2",
+            "seshctl-zero-pane2",
             [sys.executable, "-c", "pass"],
-            {"ASC_SEC": "after-accept-secret"},
+            {"SESHCTL_SEC": "after-accept-secret"},
             runtime="echo",
             cwd=str(tmp_path),
             ident="zeroident2",
@@ -725,7 +725,7 @@ def test_replacement_before_and_after_accept_sends_zero_secret_bytes(tmp_path, m
     assert bytes(listeners[1].conn.sent) == b"", "no secret byte may reach a post-accept replacement"
     assert listeners[1].conn.closed, "connection must be closed without sending"
     assert kill_calls == []
-    assert backend2.registry.lookup("asc-zero-pane2") is None
+    assert backend2.registry.lookup("seshctl-zero-pane2") is None
 
 
 @pytest.mark.parametrize("bad_out", [b"", b"\n", b"%99\n", b"%99:notapid\n", b"garbage\n", b"%99:1:2\n", b"pane:123\n"])
@@ -733,7 +733,7 @@ def test_atomic_witness_unreadable_forged_never_adopts_or_kills(tmp_path, monkey
     """Unreadable/forged ``-P -F`` output: no register, no handoff, no kill."""
     import socket as _socket_mod
 
-    from agent_session_control.terminal import _parse_creation_witness
+    from seshctl.terminal import _parse_creation_witness
 
     assert _parse_creation_witness(subprocess.CompletedProcess([], 0, stdout=bad_out, stderr=b"")) is None
     backend = _unique_backend(tmp_path, "badwit")
@@ -770,9 +770,9 @@ def test_atomic_witness_unreadable_forged_never_adopts_or_kills(tmp_path, monkey
     monkeypatch.setattr(_socket_mod, "socket", lambda *a, **k: _FakeListener())
     with pytest.raises(TmuxError) as exc:
         backend._host_with_private_env(
-            "asc-bad-pane",
+            "seshctl-bad-pane",
             [sys.executable, "-c", "pass"],
-            {"ASC_SEC": "v"},
+            {"SESHCTL_SEC": "v"},
             runtime="echo",
             cwd=str(tmp_path),
             ident="badident",
@@ -780,7 +780,7 @@ def test_atomic_witness_unreadable_forged_never_adopts_or_kills(tmp_path, monkey
     assert exc.value.code == "launch_failed"
     assert kill_calls == []
     assert observed == [], "no by-name query may substitute for atomic creation proof"
-    assert backend.registry.lookup("asc-bad-pane") is None
+    assert backend.registry.lookup("seshctl-bad-pane") is None
 
 
 def test_direct_atomic_witness_mismatch_never_registers(tmp_path, monkeypatch):
@@ -800,8 +800,8 @@ def test_direct_atomic_witness_mismatch_never_registers(tmp_path, monkeypatch):
     monkeypatch.setattr(backend, "current_instance", lambda pane: ("%7", "888"))
     with pytest.raises(TmuxError) as exc:
         backend._host_direct(
-            "asc-direct-pane", [sys.executable, "-c", "pass"], runtime="echo", cwd=str(tmp_path), ident="d1"
+            "seshctl-direct-pane", [sys.executable, "-c", "pass"], runtime="echo", cwd=str(tmp_path), ident="d1"
         )
     assert exc.value.code == "already_hosted"
     assert kill_calls == []
-    assert backend.registry.lookup("asc-direct-pane") is None
+    assert backend.registry.lookup("seshctl-direct-pane") is None

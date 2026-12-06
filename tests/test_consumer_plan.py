@@ -1,6 +1,6 @@
-"""Consumer plan tests: installed public ``agent_session_control`` API only.
+"""Consumer plan tests: installed public ``seshctl`` API only.
 
-No Corral, SessKit-internals, UI or vendor-SDK imports. stdlib unittest so
+No Corral, SeshKit-internals, UI or vendor-SDK imports. stdlib unittest so
 the harness runs before the foundation worker's pytest tooling lands (it
 also runs under pytest). Every test skips with the exact missing peer
 module instead of failing when foundation work is still in progress.
@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_session_control import runtime as rt
+from seshctl import runtime as rt
 
 BUILTINS = ("claude", "codex", "opencode", "cursor", "pi", "antigravity")
 
@@ -36,15 +36,15 @@ def _assert_refuses(testcase: unittest.TestCase, func, *args, **kwargs):
 
 class ConsumerPlanTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="asc-consumer-plan-")
+        self.tmp = tempfile.TemporaryDirectory(prefix="seshctl-consumer-plan-")
         self.addCleanup(self.tmp.cleanup)
         self.project = str(Path(self.tmp.name).resolve())
 
     def test_top_level_stays_lightweight(self):
         code = (
-            "import sys, agent_session_control; "
+            "import sys, seshctl; "
             "heavy = sorted(m for m in sys.modules if m.split('.')[0] in "
-            "('textual', 'agent_client_protocol', 'acp', 'sesskit')); "
+            "('textual', 'agent_client_protocol', 'acp', 'seshkit')); "
             "print('HEAVY:' + ','.join(heavy) if heavy else 'CLEAN')"
         )
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

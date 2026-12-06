@@ -15,13 +15,13 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-RUST_BIN = REPO_ROOT / "target" / "debug" / "agent-session-control"
+RUST_BIN = REPO_ROOT / "target" / "debug" / "seshctl"
 ALL_RUNTIMES = ("claude", "codex", "opencode", "cursor", "pi", "antigravity")
 
 
 def _run_py(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "agent_session_control", *args],
+        [sys.executable, "-m", "seshctl", *args],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -31,7 +31,7 @@ def _run_py(*args: str) -> subprocess.CompletedProcess[str]:
 
 def _run_rs(*args: str) -> subprocess.CompletedProcess[str]:
     if not RUST_BIN.exists():
-        pytest.skip(f"Rust binary not built at {RUST_BIN}; run `cargo build --bin agent-session-control`.")
+        pytest.skip(f"Rust binary not built at {RUST_BIN}; run `cargo build --bin seshctl`.")
     return subprocess.run(
         [str(RUST_BIN), *args],
         cwd=REPO_ROOT,
@@ -289,7 +289,7 @@ def test_run_and_session_not_found_parity(tmp_path: Path) -> None:
 
 def test_cross_language_sqlite_store_interoperability(tmp_path: Path) -> None:
     """A RunStore created by Python is read identically by the Rust CLI (events/wait/interrupt)."""
-    from agent_session_control.store import RunStore
+    from seshctl.store import RunStore
 
     root = tmp_path / "interop"
     store = RunStore(root=root, namespace="default")

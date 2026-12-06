@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/asc-core",
-    "crates/asc-cli",
-    "crates/asc-acp",
+    "crates/seshctl-core",
+    "crates/seshctl-cli",
+    "crates/seshctl-acp",
 ]
 
 [workspace.package]
@@ -11,14 +11,14 @@ version = "0.2.1"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
-repository = "https://github.com/x0c/agent-session-control"
+repository = "https://github.com/x0c/seshctl"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sesskit-core = { git = "https://github.com/x0c/sesskit", rev = "6aa8050266b4465b2b5ae7d07fa5505f1ed2b4f1" }
+seshkit-core = { git = "https://github.com/x0c/seshkit", rev = "90c31abf9ab61662051442dfc6edad4eb4fa9bb0" }
 sha2 = "0.10"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }

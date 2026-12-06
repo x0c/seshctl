@@ -3,17 +3,17 @@
 No fixture hooks, factories, backends, observers or profiles anywhere on this
 path: a separate exiting caller process drives a production-default
 ``LocalController`` (real RunStore, owned TmuxBackend, foundation registry,
-SessKit observer, default supervisor factories) to submit one tiny turn to a
+SeshKit observer, default supervisor factories) to submit one tiny turn to a
 real codex session, then exits. The detached supervisor binds the exact
 native session by wire-marker evidence, observes the real turn through
-SessKit, and settles with the returned response.
+SeshKit, and settles with the returned response.
 
 Codex has no preassignable native id, so binding proves the marker-evidence
 path: the candidate search is bounded to the disposable cwd, and only a
 marker whose run belongs to this session (resolved through the operation
 store) binds. Recency, title and mtime alone never bind.
 
-Skips (with reasons, never silent passes) when SessKit or the codex CLI is
+Skips (with reasons, never silent passes) when SeshKit or the codex CLI is
 unavailable, or codex is not logged in. Spends exactly one tiny model turn
 in a disposable workspace. Claude coverage is recorded as an explicit gap:
 its account quota is exhausted until Nov 1, so no real Claude turn can
@@ -35,10 +35,10 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(_HERE)
 CALLER = os.path.join(_HERE, "fixtures", "engine", "detached_caller.py")
 
-from agent_session_control.history import sesskit_available
+from seshctl.history import seshkit_available
 
-if not sesskit_available():
-    pytest.skip("native sesskit CLI is required for native observation", allow_module_level=True)
+if not seshkit_available():
+    pytest.skip("native seshkit CLI is required for native observation", allow_module_level=True)
 needs_codex = pytest.mark.skipif(shutil.which("codex") is None, reason="codex CLI is not installed")
 
 PROMPT = "Reply with exactly the single word PONG and nothing else. Do not use any tools."
@@ -57,9 +57,9 @@ def codex_logged_in() -> bool:
 def test_production_default_detached_codex_turn(tmp_path):
     if not codex_logged_in():
         pytest.skip("codex is not logged in on this machine")
-    from agent_session_control.controller import LocalController
-    from agent_session_control.store import RunStore
-    from agent_session_control.terminal import TmuxBackend
+    from seshctl.controller import LocalController
+    from seshctl.store import RunStore
+    from seshctl.terminal import TmuxBackend
 
     root = str(tmp_path / "control")
     namespace = "native"
@@ -81,7 +81,7 @@ def test_production_default_detached_codex_turn(tmp_path):
         # Yes, continue) before the TUI. This test owns the disposable
         # workspace, so confirm it once here; the library itself never
         # answers trust prompts.
-        from agent_session_control.terminal import plain_text
+        from seshctl.terminal import plain_text
 
         screen = plain_text(backend.capture(pane) or "")
         if "Do you trust" in screen:
