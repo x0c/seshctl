@@ -90,8 +90,7 @@ def _sdk() -> Any:
     except ImportError as exc:
         raise ControlError(
             "unavailable",
-            "The optional 'acp' extra is not installed; "
-            "install seshctl[acp] (agent-client-protocol>=0.12.1).",
+            "The optional 'acp' extra is not installed; install seshctl[acp] (agent-client-protocol>=0.12.1).",
             hint="Use a Python >=3.10,<3.15 environment for this extra.",
         ) from exc
 
@@ -105,8 +104,7 @@ def _schema() -> Any:
     except ImportError as exc:
         raise ControlError(
             "unavailable",
-            "The optional 'acp' extra is not installed; "
-            "install seshctl[acp] (agent-client-protocol>=0.12.1).",
+            "The optional 'acp' extra is not installed; install seshctl[acp] (agent-client-protocol>=0.12.1).",
             hint="Use a Python >=3.10,<3.15 environment for this extra.",
         ) from exc
 

@@ -171,9 +171,7 @@ def test_skill_in_wheel_byte_identical(built_artifacts: dict[str, Path]) -> None
         for rel in expected:
             member = "seshctl/skills/seshctl/" + rel
             assert member in names, f"wheel must contain packaged {rel}"
-            assert zf.read(member) == (REPO / "skills" / "seshctl" / rel).read_bytes(), (
-                f"wheel bytes differ for {rel}"
-            )
+            assert zf.read(member) == (REPO / "skills" / "seshctl" / rel).read_bytes(), f"wheel bytes differ for {rel}"
 
 
 def test_skill_in_sdist_byte_identical(built_artifacts: dict[str, Path]) -> None:
@@ -194,9 +192,7 @@ def test_skill_in_sdist_byte_identical(built_artifacts: dict[str, Path]) -> None
             assert member in names, f"sdist must contain packaged {rel}"
             extracted = tf.extractfile(member)
             assert extracted is not None, member
-            assert extracted.read() == (REPO / "skills" / "seshctl" / rel).read_bytes(), (
-                f"sdist bytes differ for {rel}"
-            )
+            assert extracted.read() == (REPO / "skills" / "seshctl" / rel).read_bytes(), f"sdist bytes differ for {rel}"
 
 
 def test_wheel_metadata_names_extras(built_artifacts: dict[str, Path]) -> None:

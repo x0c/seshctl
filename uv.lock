@@ -19,42 +19,6 @@ wheels = [
 ]
 
 [[package]]
-name = "agent-session-control"
-version = "0.1.5"
-source = { editable = "." }
-
-[package.optional-dependencies]
-acp = [
-    { name = "agent-client-protocol" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "build" },
-    { name = "jsonschema" },
-    { name = "pyrefly" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "ruff" },
-    { name = "types-jsonschema" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=0.12.1,<0.13" }]
-provides-extras = ["history", "acp"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "build", specifier = ">=1" },
-    { name = "jsonschema", specifier = ">=4" },
-    { name = "pyrefly", specifier = ">=1.0" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-asyncio", specifier = ">=0.23" },
-    { name = "ruff", specifier = "==0.16.1" },
-    { name = "types-jsonschema", specifier = ">=4" },
-]
-
-[[package]]
 name = "annotated-types"
 version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -662,6 +626,42 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fc/8a/fb22af2fd78a736e241fabf67e30ce1799a64244026377a49e133af90762/ruff-0.16.1-py3-none-win32.whl", hash = "sha256:d31765e131295b8445caf301e3e8a85b34d1b9b211b4109b7ba457888b051806", size = 10838258, upload-time = "2026-07-30T19:36:53.298Z" },
     { url = "https://files.pythonhosted.org/packages/d4/35/e57fd9fb5d423961df087a00b12d42c0a830288dc2f3b45ecca299158b4f/ruff-0.16.1-py3-none-win_amd64.whl", hash = "sha256:09b05e8b90c2cb06ad63464350e7a45e8e44a2dfe52072ebfba6666ca8d3f596", size = 11961111, upload-time = "2026-07-30T19:36:56.107Z" },
     { url = "https://files.pythonhosted.org/packages/cb/46/240ea004bf6dc4feb40e9832f2205a476a47dd5b8a3f8211a5fc5f95e20e/ruff-0.16.1-py3-none-win_arm64.whl", hash = "sha256:dbaadaac38c70239f056d306b7476f246b0bf000fa6b3876402acbf5b227eaf8", size = 11309414, upload-time = "2026-07-30T19:36:58.79Z" },
+]
+
+[[package]]
+name = "seshctl"
+version = "0.1.5"
+source = { editable = "." }
+
+[package.optional-dependencies]
+acp = [
+    { name = "agent-client-protocol" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "build" },
+    { name = "jsonschema" },
+    { name = "pyrefly" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+    { name = "types-jsonschema" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=0.12.1,<0.13" }]
+provides-extras = ["history", "acp"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "build", specifier = ">=1" },
+    { name = "jsonschema", specifier = ">=4" },
+    { name = "pyrefly", specifier = ">=1.0" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-asyncio", specifier = ">=0.23" },
+    { name = "ruff", specifier = "==0.16.1" },
+    { name = "types-jsonschema", specifier = ">=4" },
 ]
 
 [[package]]

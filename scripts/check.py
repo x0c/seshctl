@@ -284,9 +284,7 @@ def _clean_install(wheel: str, install_args: list[str], label: str) -> None:
                 cwd=tmp,
                 env=clean_env,
             )
-        cli_probe = capture(
-            f"cli-version[{label}]", venv_python, "-m", "seshctl", "version", cwd=tmp, env=clean_env
-        )
+        cli_probe = capture(f"cli-version[{label}]", venv_python, "-m", "seshctl", "version", cwd=tmp, env=clean_env)
         compact = cli_probe.lower().replace(" ", "")
         if '"ok":true' not in compact:
             raise SystemExit(f"check failed at cli-version[{label}]: no ok envelope in output above")
