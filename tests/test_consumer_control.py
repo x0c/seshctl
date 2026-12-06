@@ -421,7 +421,9 @@ class NativeSmokeContractTests(unittest.TestCase):
         import importlib.util
 
         repo = Path(__file__).resolve().parents[1]
-        spec = importlib.util.spec_from_file_location("seshctl_native_smoke", str(repo / "examples" / "native_smoke.py"))
+        spec = importlib.util.spec_from_file_location(
+            "seshctl_native_smoke", str(repo / "examples" / "native_smoke.py")
+        )
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
