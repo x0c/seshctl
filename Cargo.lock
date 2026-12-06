@@ -538,7 +538,7 @@ dependencies = [
 [[package]]
 name = "sesskit-core"
 version = "0.3.21"
-source = "git+https://github.com/x0c/sesskit?rev=b522a70200a405151f24ff8c89b0862c9295bccf#b522a70200a405151f24ff8c89b0862c9295bccf"
+source = "git+https://github.com/x0c/sesskit?rev=6aa8050266b4465b2b5ae7d07fa5505f1ed2b4f1#6aa8050266b4465b2b5ae7d07fa5505f1ed2b4f1"
 dependencies = [
  "memchr",
  "rayon",

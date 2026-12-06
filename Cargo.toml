@@ -18,7 +18,7 @@ clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sesskit-core = { git = "https://github.com/x0c/sesskit", rev = "b522a70200a405151f24ff8c89b0862c9295bccf" }
+sesskit-core = { git = "https://github.com/x0c/sesskit", rev = "6aa8050266b4465b2b5ae7d07fa5505f1ed2b4f1" }
 sha2 = "0.10"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
