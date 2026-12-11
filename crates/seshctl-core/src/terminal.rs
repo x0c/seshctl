@@ -29,6 +29,16 @@ use crate::runtime::composer_region;
 
 pub const DEFAULT_CALL_TIMEOUT_SECS: f64 = 10.0;
 const INTERRUPT_PRESS_GAP_MS: u64 = 120;
+const READY_POLL_MS: u64 = 75;
+const READY_TIMEOUT_SECS: u64 = 15;
+const READY_COLD_QUIET_MS: u64 = 400;
+const READY_WARM_QUIET_MS: u64 = 200;
+const READY_COMPOSER_SETTLE_CAP_MS: u64 = 1500;
+const COMPOSER_POLL_MS: u64 = 120;
+const PASTE_VISIBLE_POLLS: usize = 12;
+const SUBMIT_CONFIRM_POLLS: usize = 4;
+const SUBMIT_RETRIES: usize = 3;
+const COMPOSER_MARKER_CHARS: usize = 24;
 
 /// Compute the deterministic isolated tmux socket name for `(root, namespace)`.
 ///
@@ -127,18 +137,112 @@ fn safe_pane_filename(pane: &str) -> String {
     }
 }
 
-/// Detect blocking interactive trust/permission prompts on a pane screen.
+/// Detect blocking interactive trust/permission/login/modal prompts on a pane screen.
 pub fn blocked_input_cause(raw: Option<&str>) -> Option<&'static str> {
     let text = raw?;
     let lower = text.to_lowercase();
     if lower.contains("do you trust the files in this folder")
+        || lower.contains("do you trust the contents of this")
         || lower.contains("trust this folder")
-        || lower.contains("trust project folder?") && lower.contains("trust (this session only)")
-        || lower.contains("yes, proceed") && lower.contains("no, exit")
+        || (lower.contains("trust project folder?") && lower.contains("trust (this session only)"))
+        || (lower.contains("yes, proceed") && lower.contains("no, exit"))
     {
         return Some("workspace_trust_dialog");
     }
+    if lower.contains("hooks need review")
+        && (lower.contains("review hooks") || lower.contains("trust all and continue"))
+    {
+        return Some("hooks_review_dialog");
+    }
+    if lower.contains("press any key to log in") {
+        return Some("login_required");
+    }
+    if lower.contains("what's new in ")
+        && (lower.contains("ok enter") || lower.contains("esc"))
+    {
+        return Some("startup_modal");
+    }
+    // Check bottom footer lines for generic confirmation prompts ("enter to confirm" / "enter confirm").
+    let footer: Vec<&str> = lower
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(8)
+        .collect();
+    if footer.iter().any(|line| {
+        line.contains("enter to confirm")
+            || line.contains("enter confirm")
+            || line.contains("↵ confirm")
+    }) {
+        return Some("confirmation_dialog");
+    }
     None
+}
+
+fn alnum_only(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+fn has_paste_placeholder(region: &str) -> bool {
+    let lower = region.to_lowercase();
+    lower.contains("[pasted") || lower.contains("[paste ") || lower.contains("lines pasted]")
+}
+
+#[derive(Debug, Clone)]
+struct ComposerHoldProbe {
+    head: Option<String>,
+    tail: Option<String>,
+    watch_placeholder: bool,
+}
+
+impl ComposerHoldProbe {
+    fn new(text: &str, before_paste_region: Option<&str>) -> Self {
+        let before_alnum = before_paste_region.map(alnum_only).unwrap_or_default();
+        let before_placeholder = before_paste_region.is_some_and(has_paste_placeholder);
+
+        let full = alnum_only(text);
+        let head_raw: String = full.chars().take(COMPOSER_MARKER_CHARS).collect();
+        let total_chars = full.chars().count();
+        let tail_raw: String = if total_chars > COMPOSER_MARKER_CHARS {
+            full.chars()
+                .skip(total_chars - COMPOSER_MARKER_CHARS)
+                .collect()
+        } else {
+            head_raw.clone()
+        };
+
+        let head = (!head_raw.is_empty() && !before_alnum.contains(&head_raw)).then_some(head_raw);
+        let tail = (!tail_raw.is_empty() && !before_alnum.contains(&tail_raw)).then_some(tail_raw);
+
+        Self {
+            head,
+            tail,
+            watch_placeholder: !before_placeholder,
+        }
+    }
+
+    fn is_verifiable(&self) -> bool {
+        self.head.is_some() || self.tail.is_some() || self.watch_placeholder
+    }
+
+    fn matches(&self, region: &str) -> bool {
+        if self.watch_placeholder && has_paste_placeholder(region) {
+            return true;
+        }
+        let region_alnum = alnum_only(region);
+        if let Some(ref tail) = self.tail {
+            if region_alnum.contains(tail) {
+                return true;
+            }
+        }
+        if let Some(ref head) = self.head {
+            if region_alnum.contains(head) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// Persisted ownership proofs under `state_dir/panes/<slug>-<pane>.json`.
@@ -769,40 +873,150 @@ impl TmuxBackend {
         Ok(())
     }
 
-    fn wait_for_owned_pi_composer(&self, pane: &str) -> Result<(), ControlError> {
-        let deadline = Instant::now() + Duration::from_secs(5);
+    /// Wait until the runtime's composer region is rendered and stable before
+    /// pasting input. Works for all built-in runtimes regardless of whether the
+    /// backend is standalone or bound to an existing tmux server.
+    ///
+    /// Returns the captured composer region immediately before paste so callers
+    /// can distinguish newly pasted text from static placeholder text.
+    fn wait_for_ready_composer(
+        &self,
+        pane: &str,
+        runtime_id: &str,
+        timeout: Duration,
+    ) -> Result<Option<String>, ControlError> {
+        let deadline = Instant::now() + timeout;
+        let mut first_poll = true;
+        let mut saw_cold_start = false;
+        let mut last_screen: Option<String> = None;
+        let mut stable_since = Instant::now();
+        let mut composer_seen_at: Option<Instant> = None;
+        let known_runtime = composer_region(runtime_id, "").is_ok();
+
         loop {
+            if self.liveness(pane) != "alive" {
+                return Err(ControlError::unavailable(format!(
+                    "Hosted {runtime_id} pane exited before becoming ready."
+                )));
+            }
             if let Some(screen) = self.capture(pane) {
                 if let Some(cause) = blocked_input_cause(Some(&screen)) {
                     return Err(ControlError::conflict(format!(
-                        "Pi input is blocked by {cause}."
+                        "{runtime_id} input is blocked by {cause}."
                     )));
                 }
-                if let Some(draft) = composer_region("pi", &screen)? {
-                    if draft.trim().is_empty() {
-                        return Ok(());
+                let now = Instant::now();
+                if last_screen.as_deref() != Some(screen.as_str()) {
+                    last_screen = Some(screen.clone());
+                    stable_since = now;
+                }
+
+                if known_runtime {
+                    if let Ok(Some(region)) = composer_region(runtime_id, &screen) {
+                        let seen_at = *composer_seen_at.get_or_insert(now);
+                        let quiet_needed = if saw_cold_start {
+                            Duration::from_millis(READY_COLD_QUIET_MS)
+                        } else {
+                            Duration::from_millis(READY_WARM_QUIET_MS)
+                        };
+                        let settled = now.duration_since(stable_since) >= quiet_needed
+                            || now.duration_since(seen_at)
+                                >= Duration::from_millis(READY_COMPOSER_SETTLE_CAP_MS);
+                        if settled {
+                            if runtime_id == "pi" && !region.trim().is_empty() {
+                                return Err(ControlError::conflict(
+                                    "Pi's input contains a draft; refusing to overwrite it.",
+                                ));
+                            }
+                            return Ok(Some(region));
+                        }
+                    } else {
+                        composer_seen_at = None;
+                        if first_poll {
+                            saw_cold_start = true;
+                        }
                     }
-                    return Err(ControlError::conflict(
-                        "Pi's input contains a draft; refusing to overwrite it.",
-                    ));
+                } else if !screen.trim().is_empty()
+                    && now.duration_since(stable_since)
+                        >= Duration::from_millis(READY_COLD_QUIET_MS)
+                {
+                    return Ok(None);
                 }
             }
+            first_poll = false;
             if Instant::now() >= deadline {
-                return Err(ControlError::conflict(
-                    "Pi's input did not become ready; no prompt was sent.",
-                ));
+                return Err(ControlError::conflict(format!(
+                    "{runtime_id} input did not become ready within {}s; no prompt was sent.",
+                    timeout.as_secs()
+                )));
             }
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(READY_POLL_MS));
         }
     }
 
-    /// Submit text with runtime-specific composer-region verification.
+    fn composer_holds_probe(
+        &self,
+        pane: &str,
+        runtime_id: &str,
+        probe: &ComposerHoldProbe,
+    ) -> Option<bool> {
+        let screen = self.capture(pane)?;
+        let region = composer_region(runtime_id, &screen).ok()??;
+        Some(probe.matches(&region))
+    }
+
+    fn await_composer_holds(
+        &self,
+        pane: &str,
+        runtime_id: &str,
+        probe: &ComposerHoldProbe,
+    ) -> bool {
+        if !probe.is_verifiable() {
+            thread::sleep(Duration::from_millis(80));
+            return false;
+        }
+        for _ in 0..PASTE_VISIBLE_POLLS {
+            match self.composer_holds_probe(pane, runtime_id, probe) {
+                Some(true) => return true,
+                Some(false) | None => thread::sleep(Duration::from_millis(COMPOSER_POLL_MS)),
+            }
+        }
+        matches!(
+            self.composer_holds_probe(pane, runtime_id, probe),
+            Some(true)
+        )
+    }
+
+    fn composer_keeps(
+        &self,
+        pane: &str,
+        runtime_id: &str,
+        probe: &ComposerHoldProbe,
+    ) -> Result<bool, ControlError> {
+        for _ in 0..SUBMIT_CONFIRM_POLLS {
+            thread::sleep(Duration::from_millis(COMPOSER_POLL_MS));
+            if self.liveness(pane) != "alive" {
+                return Err(ControlError::uncertain_delivery(
+                    "Pane exited immediately after text submission.",
+                ));
+            }
+            if !matches!(
+                self.composer_holds_probe(pane, runtime_id, probe),
+                Some(true)
+            ) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Submit text with runtime-specific readiness wait and composer-region verification.
     ///
-    /// Holds the per-pane input lock across the entire paste + Enter + verify
-    /// sequence so concurrent callers cannot interleave prompts. Never blindly
-    /// re-pastes after uncertain delivery; retries `Enter` at most once when
-    /// the composer box still visibly holds the pasted snippet, and surfaces
-    /// `uncertain_delivery` if the snippet remains stuck after the retry.
+    /// Holds the per-pane input lock across readiness wait + paste + Enter + verify
+    /// so concurrent callers cannot interleave prompts. Never blindly re-pastes after
+    /// uncertain delivery; waits for the pasted text to land in the composer before
+    /// pressing `Enter`, retries `Enter` up to `SUBMIT_RETRIES` times if the snippet
+    /// stays in the composer, and surfaces `uncertain_delivery` if it remains stuck.
     pub fn submit_text_verified(
         &self,
         pane: &str,
@@ -811,42 +1025,35 @@ impl TmuxBackend {
         submit: bool,
     ) -> Result<(), ControlError> {
         let _guard = self.acquire_pane_lock(pane)?;
-        if runtime_id == "pi" && self.binding.is_none() {
-            self.wait_for_owned_pi_composer(pane)?;
-        }
+        let before_region = self.wait_for_ready_composer(
+            pane,
+            runtime_id,
+            Duration::from_secs(READY_TIMEOUT_SECS),
+        )?;
+        let probe = ComposerHoldProbe::new(text, before_region.as_deref());
         self.paste_text_unlocked(pane, text)?;
         if !submit {
             return Ok(());
         }
-        let needle: String = text
-            .lines()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or(text)
-            .trim()
-            .chars()
-            .take(24)
-            .collect();
-        thread::sleep(Duration::from_millis(80));
-        self.send_keys_unlocked(pane, &["Enter"])?;
-        if needle.is_empty() {
-            return Ok(());
+        if let Some(cause) = blocked_input_cause(self.capture(pane).as_deref()) {
+            return Err(ControlError::conflict(format!(
+                "Refusing to press Enter while pane shows {cause}."
+            )));
         }
-        thread::sleep(Duration::from_millis(120));
-        if let Some(screen) = self.capture(pane) {
-            if let Ok(Some(box_text)) = composer_region(runtime_id, &screen) {
-                if box_text.contains(&needle) {
-                    self.send_keys_unlocked(pane, &["Enter"])?;
-                    thread::sleep(Duration::from_millis(120));
-                    if let Some(after_retry) = self.capture(pane) {
-                        if let Ok(Some(box_after)) = composer_region(runtime_id, &after_retry) {
-                            if box_after.contains(&needle) {
-                                return Err(ControlError::uncertain_delivery(
-                                    "Submitted text remained in the runtime composer after Enter retry.",
-                                ));
-                            }
-                        }
-                    }
+        let verifiable = self.await_composer_holds(pane, runtime_id, &probe);
+        thread::sleep(Duration::from_millis(60));
+        self.send_keys_unlocked(pane, &["Enter"])?;
+        if verifiable {
+            for attempt in 0..=SUBMIT_RETRIES {
+                if !self.composer_keeps(pane, runtime_id, &probe)? {
+                    break;
                 }
+                if attempt == SUBMIT_RETRIES {
+                    return Err(ControlError::uncertain_delivery(
+                        "Submitted text remained in the runtime composer after Enter retries.",
+                    ));
+                }
+                self.send_keys_unlocked(pane, &["Enter"])?;
             }
         }
         if self.liveness(pane) != "alive" {
@@ -1003,6 +1210,211 @@ mod tests {
 
         let _ = backend.close(&pane2);
         let _ = backend.close(&pane1);
+        backend.kill_server();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn blocked_input_cause_covers_all_runtime_dialogs_without_false_positives() {
+        assert_eq!(
+            blocked_input_cause(Some(
+                "Quick safety check\n❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel"
+            )),
+            Some("workspace_trust_dialog")
+        );
+        assert_eq!(
+            blocked_input_cause(Some(
+                "Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit\n  ↑/↓ Navigate · enter Confirm"
+            )),
+            Some("workspace_trust_dialog")
+        );
+        assert_eq!(
+            blocked_input_cause(Some(
+                "Hooks need review\n1 hook is new or changed.\n› 1. Review hooks\n  2. Trust all and continue\nenter confirm · esc skip"
+            )),
+            Some("hooks_review_dialog")
+        );
+        assert_eq!(
+            blocked_input_cause(Some(
+                "Cursor Agent\nv2026.12.10\nPress any key to log in..."
+            )),
+            Some("login_required")
+        );
+        assert_eq!(
+            blocked_input_cause(Some(
+                "What's new in 2.5.1\nFaster desktop tab strip\nok enter"
+            )),
+            Some("startup_modal")
+        );
+
+        // Normal ready screens across all 6 runtimes must NOT trigger blocked_input_cause.
+        let rule = "─".repeat(60);
+        for ready in [
+            format!("{rule}\n\n{rule}\nCorral │ gpt-6.2-sol · xhigh │ 0 turns"),
+            format!("{rule}\n❯ \n{rule}\n  deepseek-flash[1m] max\n  bypass permissions on"),
+            "› Explain this codebase\n  gpt-5 · 100% left · ~/Codes/Corral".to_string(),
+            "┃\n┃ Ask anything… \"Fix broken tests\"\n┃ Build auto · OpenCode Go\n⊙ 2 MCP /mcps".to_string(),
+            "→ Plan, search, build anything".to_string(),
+            format!("{rule}\n> Accept-edits mode: file edits auto-approved\n{rule}\nCorral │ Gemini 4 Neon │ Medium │ -"),
+        ] {
+            assert_eq!(
+                blocked_input_cause(Some(&ready)),
+                None,
+                "false positive on ready screen: {ready:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn composer_hold_probe_handles_tail_wrap_placeholder_cjk_and_collision() {
+        let wired = "生成本周周报，汇总各个仓库的进展。\n\n[Corral run=run_abcdef123456 message=initial]";
+        let probe = ComposerHoldProbe::new(wired, Some(""));
+        assert!(probe.is_verifiable());
+        // Scrolled composer showing only wrapped tail marker:
+        assert!(probe.matches("... [Corral run=run_abc\ndef123456 message=initial]"));
+        // Collapsed paste placeholder:
+        assert!(probe.matches("[Pasted text #1 +42 lines]"));
+        // Cleared composer:
+        assert!(!probe.matches(""));
+
+        // Short prompt colliding with OpenCode placeholder text is filtered out.
+        let opencode_before = "┃ Ask anything… \"Fix broken tests\"\n┃ Build auto";
+        let short_probe = ComposerHoldProbe::new("hi", Some(opencode_before));
+        assert!(short_probe.head.is_none());
+        assert!(short_probe.tail.is_none());
+        assert!(!short_probe.matches(opencode_before));
+        assert!(short_probe.matches("┃ [Pasted text #1]"));
+    }
+
+    #[test]
+    fn submit_text_verified_waits_for_delayed_composer_and_retries_enter_even_when_bound() {
+        let root = env::temp_dir().join(format!(
+            "seshctl_verified_submit_{}",
+            Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&root).expect("temp dir");
+        let socket = format!("seshctl-test-verify-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let backend = TmuxBackend::new(root.clone(), "verifyns", Some(ServerBinding::new(socket)));
+        if !backend.available() {
+            let _ = fs::remove_dir_all(root);
+            return;
+        }
+        // Fake Pi-like TUI: starts blank for 500ms, draws composer rules, reads pasted line,
+        // absorbs the FIRST Enter (leaving text in composer), and clears on the SECOND Enter.
+        let script = r#"
+import sys, time, tty, termios, os
+rule = "─" * 60
+time.sleep(0.5)
+def render(buf):
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write(f"Fake Pi ready\r\n{rule}\r\n{buf}\r\n{rule}\r\nstatus │ 0 turns\r\n")
+    sys.stdout.flush()
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+buf = ""
+enters = 0
+render(buf)
+try:
+    while True:
+        ch = os.read(fd, 4096).decode("utf-8", "ignore")
+        if not ch:
+            break
+        # Strip bracketed paste markers
+        ch = ch.replace("\x1b[200~", "").replace("\x1b[201~", "")
+        for c in ch:
+            if c in ("\r", "\n"):
+                enters += 1
+                if enters >= 2:
+                    buf = ""
+                    render(buf)
+                    time.sleep(2)
+                    raise SystemExit(0)
+            else:
+                buf += c
+        render(buf)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+"#;
+        let (pane, _) = backend
+            .host(
+                "pi",
+                &["python3".into(), "-u".into(), "-c".into(), script.into()],
+                Some("/tmp"),
+                &BTreeMap::new(),
+                Some("cccc3333"),
+            )
+            .expect("host delayed fake pi");
+
+        // Immediately submit (0ms after host) — must wait for composer, paste, retry Enter, and succeed!
+        backend
+            .submit_text_verified(
+                &pane,
+                "weekly report task\n\n[Corral run=run_1234567890ab message=initial]",
+                "pi",
+                true,
+            )
+            .expect("submit_text_verified must wait for cold composer and retry Enter");
+
+        let _ = backend.close(&pane);
+        backend.kill_server();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn submit_text_verified_reports_uncertain_delivery_when_prompt_stays_stuck() {
+        let root = env::temp_dir().join(format!(
+            "seshctl_stuck_submit_{}",
+            Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&root).expect("temp dir");
+        let backend = TmuxBackend::new(root.clone(), "stuckns", None);
+        if !backend.available() {
+            let _ = fs::remove_dir_all(root);
+            return;
+        }
+        // Fake TUI that renders pasted text inside composer rules and NEVER clears on Enter.
+        let script = r#"
+import sys, time, tty, termios, os
+rule = "─" * 60
+def render(buf):
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write(f"Fake stuck Pi\r\n{rule}\r\n{buf}\r\n{rule}\r\nstatus │ 0 turns\r\n")
+    sys.stdout.flush()
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+buf = ""
+render(buf)
+try:
+    while True:
+        ch = os.read(fd, 4096).decode("utf-8", "ignore")
+        if not ch:
+            break
+        ch = ch.replace("\x1b[200~", "").replace("\x1b[201~", "")
+        for c in ch:
+            if c not in ("\r", "\n"):
+                buf += c
+        render(buf)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+"#;
+        let (pane, _) = backend
+            .host(
+                "pi",
+                &["python3".into(), "-u".into(), "-c".into(), script.into()],
+                Some("/tmp"),
+                &BTreeMap::new(),
+                Some("dddd4444"),
+            )
+            .expect("host stuck fake pi");
+
+        let err = backend
+            .submit_text_verified(&pane, "stuck-prompt-test-9999", "pi", true)
+            .expect_err("stuck composer must fail with uncertain_delivery");
+        assert_eq!(err.code, crate::errors::CODE_UNCERTAIN_DELIVERY);
+
+        let _ = backend.close(&pane);
         backend.kill_server();
         let _ = fs::remove_dir_all(root);
     }
