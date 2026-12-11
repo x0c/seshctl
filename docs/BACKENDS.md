@@ -16,6 +16,7 @@ SeshKit.
 - [Modules](#modules)
 - [Extracted mechanics and source attribution](#extracted-mechanics-and-source-attribution)
 - [Runtime profiles (from foundation `runtime.py`, verified 2026-10-30)](#runtime-profiles-from-foundation-runtimepy-verified-2026-10-30)
+- [Planned inbound ACP client backend (2026-12-11, not yet implemented)](#planned-inbound-acp-client-backend-2026-12-11-not-yet-implemented)
 - [Host-supplied server binding (`terminal.ServerBinding`)](#host-supplied-server-binding-terminalserverbinding)
 - [Host injection hooks](#host-injection-hooks)
 - [SeshKit observation](#seshkit-observation)
@@ -137,6 +138,29 @@ one prompt. The reply and correlation marker were present in native history,
 but `run wait --timeout 10` timed out and the session record still had
 `native_id: null`. First-run readiness and native binding need separate checks.
 The fixture toggle is not a recommendation to change user settings.
+
+## Planned inbound ACP client backend (2026-12-11, not yet implemented)
+
+SeshCtl's existing `seshctl acp` command is an **outward** ACP server. To reduce
+per-runtime headless maintenance without replacing the default hosted-terminal
+backend, inbound ACP client support is planned in stages:
+
+1. **Baseline fixes first:** Resolve the two Pi 1.9.1 hosted-terminal
+   regressions above (first-run intro input capture and `native_id: null` wait
+   timeout) and guard OpenCode native resume (`opencode run --session <id>`) so
+   missing IDs fail closed instead of silently creating a new session.
+2. **Pilot (OpenCode):** Add an opt-in inbound ACP client backend using the
+   official Rust ACP SDK (no Node/`acpx` runtime dependency; `acpx` stays a
+   regression oracle only) targeting `opencode acp`. Keep run locks,
+   idempotency, audit logging, approval policy and cancellation outside the ACP
+   transport; refuse missing IDs, never auto-switch ACP ↔ tmux mid-run after a
+   prompt may have been sent, and separate diagnostic stdout chunks from
+   completion evidence.
+3. **Expansion (remaining runtimes):** Roll out Codex (`codex-acp`), Claude Code
+   (`claude-acp`) and Pi (`pi-acp`, `load`-only with honest `resume: false` /
+   `stdio_mcp: unsupported` flags and startup banner filtering) next. Gate
+   Cursor and Antigravity (`agy acp`) on isolated authenticated verification of
+   login scope and native-to-ACP continuity before enabling.
 
 ## Host-supplied server binding (`terminal.ServerBinding`)
 
