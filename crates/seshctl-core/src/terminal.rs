@@ -157,9 +157,7 @@ pub fn blocked_input_cause(raw: Option<&str>) -> Option<&'static str> {
     if lower.contains("press any key to log in") {
         return Some("login_required");
     }
-    if lower.contains("what's new in ")
-        && (lower.contains("ok enter") || lower.contains("esc"))
-    {
+    if lower.contains("what's new in ") && (lower.contains("ok enter") || lower.contains("esc")) {
         return Some("startup_modal");
     }
     // Check bottom footer lines for generic confirmation prompts ("enter to confirm" / "enter confirm").
@@ -1267,7 +1265,8 @@ mod tests {
 
     #[test]
     fn composer_hold_probe_handles_tail_wrap_placeholder_cjk_and_collision() {
-        let wired = "生成本周周报，汇总各个仓库的进展。\n\n[Corral run=run_abcdef123456 message=initial]";
+        let wired =
+            "生成本周周报，汇总各个仓库的进展。\n\n[Corral run=run_abcdef123456 message=initial]";
         let probe = ComposerHoldProbe::new(wired, Some(""));
         assert!(probe.is_verifiable());
         // Scrolled composer showing only wrapped tail marker:
@@ -1293,7 +1292,10 @@ mod tests {
             Uuid::new_v4().simple()
         ));
         fs::create_dir_all(&root).expect("temp dir");
-        let socket = format!("seshctl-test-verify-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let socket = format!(
+            "seshctl-test-verify-{}",
+            &Uuid::new_v4().simple().to_string()[..8]
+        );
         let backend = TmuxBackend::new(root.clone(), "verifyns", Some(ServerBinding::new(socket)));
         if !backend.available() {
             let _ = fs::remove_dir_all(root);
@@ -1363,10 +1365,8 @@ finally:
 
     #[test]
     fn submit_text_verified_reports_uncertain_delivery_when_prompt_stays_stuck() {
-        let root = env::temp_dir().join(format!(
-            "seshctl_stuck_submit_{}",
-            Uuid::new_v4().simple()
-        ));
+        let root =
+            env::temp_dir().join(format!("seshctl_stuck_submit_{}", Uuid::new_v4().simple()));
         fs::create_dir_all(&root).expect("temp dir");
         let backend = TmuxBackend::new(root.clone(), "stuckns", None);
         if !backend.available() {
