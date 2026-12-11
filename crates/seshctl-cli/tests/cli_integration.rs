@@ -699,25 +699,23 @@ for raw in sys.stdin:
     let root_str = root.to_str().unwrap();
     let proj_str = proj.to_str().unwrap();
 
-    // 1. Login-gated runtimes (cursor, antigravity) remain honestly unsupported until verified.
-    for gated in ["cursor", "antigravity"] {
-        let (code, stdout, _) = run_acp(&[
-            "session",
-            "create",
-            "--root",
-            root_str,
-            "--backend",
-            "acp",
-            "--runtime",
-            gated,
-            "--cwd",
-            proj_str,
-            "--json",
-        ]);
-        assert_ne!(code, 0, "{gated} should be gated");
-        let env: Value = serde_json::from_str(&stdout).unwrap();
-        assert_eq!(env["error"]["code"], "unsupported");
-    }
+    // 1. Login-gated runtime (cursor) remains honestly unsupported until authenticated verification passes.
+    let (code, stdout, _) = run_acp(&[
+        "session",
+        "create",
+        "--root",
+        root_str,
+        "--backend",
+        "acp",
+        "--runtime",
+        "cursor",
+        "--cwd",
+        proj_str,
+        "--json",
+    ]);
+    assert_ne!(code, 0, "cursor should remain gated");
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(env["error"]["code"], "unsupported");
 
     // 2. Create OpenCode ACP session.
     let (code, stdout, stderr) = run_acp(&[
@@ -1051,33 +1049,43 @@ for raw in sys.stdin:
     assert_eq!(pi_spec["supports_silent_resume"], false);
     assert_eq!(pi_spec["supports_load"], true);
     assert_eq!(pi_spec["supports_stdio_mcp"], false);
+    let agy_spec = acp_list
+        .iter()
+        .find(|x| x["runtime"] == "antigravity")
+        .unwrap();
+    assert_eq!(agy_spec["enabled"], true);
+    assert_eq!(agy_spec["supports_silent_resume"], true);
+    assert_eq!(agy_spec["supports_stdio_mcp"], false);
 
-    // 2. Pi refuses per-session stdio MCP on --backend acp.
-    let (code, stdout, _) = run_cli(&[
-        "session",
-        "create",
-        "--root",
-        root_str,
-        "--backend",
-        "acp",
-        "--runtime",
-        "pi",
-        "--cwd",
-        proj_str,
-        "--mcp-servers",
-        r#"[{"name":"m1","command":"/bin/echo"}]"#,
-        "--dry-run",
-        "--json",
-    ]);
-    assert_ne!(code, 0);
-    let env: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(env["error"]["code"], "unsupported");
+    // 2. Pi and Antigravity refuse per-session stdio MCP on --backend acp.
+    for no_mcp_rt in ["pi", "antigravity"] {
+        let (code, stdout, _) = run_cli(&[
+            "session",
+            "create",
+            "--root",
+            root_str,
+            "--backend",
+            "acp",
+            "--runtime",
+            no_mcp_rt,
+            "--cwd",
+            proj_str,
+            "--mcp-servers",
+            r#"[{"name":"m1","command":"/bin/echo"}]"#,
+            "--dry-run",
+            "--json",
+        ]);
+        assert_ne!(code, 0, "{no_mcp_rt} must refuse stdio MCP");
+        let env: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(env["error"]["code"], "unsupported");
+    }
 
-    // 3. Codex, Claude, and Pi each complete cleanly with diagnostic/banner chunks filtered.
+    // 3. Codex, Claude, Pi, and Antigravity each complete cleanly with diagnostic/banner chunks filtered.
     for (rt, env_key) in [
         ("codex", "SESHCTL_ACP_CMD_CODEX"),
         ("claude", "SESHCTL_ACP_CMD_CLAUDE"),
         ("pi", "SESHCTL_ACP_CMD_PI"),
+        ("antigravity", "SESHCTL_ACP_CMD_ANTIGRAVITY"),
     ] {
         let run_rt = |args: &[&str]| -> Value {
             let out = Command::new(bin())

@@ -177,20 +177,22 @@ backend, inbound ACP client support is planned in stages:
    a deterministic fake ACP server and real OpenCode 2.5.1 with loopback
    inference (native seed → exact import → cross-process old-context recall →
    missing-ID fail-closed → cancel).
-3. **Expansion (Wave 2a completed 2026-12-11; Wave 2b gated):**
-   - *Wave 2a (enabled):* `seshctl_core::acp_client` now exposes an explicit
-     per-runtime `AcpRuntimeSpec` table (also reported by `seshctl doctor --json`
-     under `inbound_acp`) enabling `--backend acp` for **OpenCode**
-     (`opencode acp`), **Codex** (`codex-acp`, filtering adapter model-metadata
-     warning chunks), **Claude Code** (`claude-agent-acp`), and **Pi**
-     (`pi-acp`, `session/load`-only with `supports_silent_resume: false`,
-     `supports_stdio_mcp: false` refusing per-session MCP configs, and startup
-     version banner filtering). Each supports an explicit
+3. **Expansion (Wave 2a + Antigravity completed 2026-12-11; Cursor gated):**
+   - *Enabled (5 of 6 active runtimes):* `seshctl_core::acp_client` exposes an
+     explicit per-runtime `AcpRuntimeSpec` table (reported by
+     `seshctl doctor --json` under `inbound_acp`) enabling `--backend acp` for
+     **OpenCode** (`opencode acp`), **Codex** (`codex-acp`, filtering adapter
+     model-metadata warning chunks), **Claude Code** (`claude-agent-acp`),
+     **Pi** (`pi-acp`, `session/load`-only with `supports_silent_resume: false`,
+     `supports_stdio_mcp: false`, and startup version banner filtering), and
+     **Antigravity** (`agy acp`, verified cross-process exact resume and recall
+     on 1.5.29, `supports_stdio_mcp: false`). Each supports an explicit
      `SESHCTL_ACP_CMD_<RUNTIME>` override.
-   - *Wave 2b (gated):* **Cursor** (`agent acp`) and **Antigravity** (`agy acp`)
-     remain honestly marked `enabled: false` (`unsupported`) until isolated
-     authenticated verification confirms login scope and native-to-ACP
-     continuity; the hosted terminal backend remains their active path.
+   - *Remaining gate (Cursor):* **Cursor** (`agent acp` 2026.12.10-bbb5732)
+     requires interactive `agent login` plus ACP `authenticate(cursor_login)`
+     (timed out in non-interactive probe); it stays honestly marked
+     `enabled: false` (`unsupported`) until authenticated cross-process
+     verification passes. The hosted terminal backend remains its active path.
 
 ## Host-supplied server binding (`terminal.ServerBinding`)
 

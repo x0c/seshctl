@@ -73,18 +73,18 @@ const ACP_RUNTIME_SPECS: &[AcpRuntimeSpec] = &[
         enabled: false,
         default_command: &["agent", "acp"],
         supports_silent_resume: false,
-        supports_load: false,
+        supports_load: true,
         supports_stdio_mcp: false,
-        notes: "Gated on isolated authenticated verification of login scope and native-to-ACP continuity.",
+        notes: "Requires interactive 'agent login' and ACP authenticate(cursor_login); remains gated until authenticated cross-process verification passes.",
     },
     AcpRuntimeSpec {
         runtime: "antigravity",
-        enabled: false,
+        enabled: true,
         default_command: &["agy", "acp"],
-        supports_silent_resume: false,
-        supports_load: false,
+        supports_silent_resume: true,
+        supports_load: true,
         supports_stdio_mcp: false,
-        notes: "Gated on isolated authenticated verification of login scope and native-to-ACP continuity.",
+        notes: "Native Antigravity ACP entrypoint (agy acp); verified cross-process exact resume and recall, refuses per-session stdio MCP.",
     },
 ];
 
@@ -646,6 +646,7 @@ fn map_resume_rpc_error(session_id: &str, err: &Value) -> ControlError {
         || lower.contains("unknown")
         || lower.contains("no such")
         || lower.contains("missing")
+        || lower.contains("failed to read session")
         || code == -32002
         || code == -32602
     {
