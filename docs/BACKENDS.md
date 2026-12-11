@@ -158,10 +158,13 @@ SeshCtl's existing `seshctl acp` command is an **outward** ACP server. To reduce
 per-runtime headless maintenance without replacing the default hosted-terminal
 backend, inbound ACP client support is planned in stages:
 
-1. **Baseline fixes first:** Resolve the two Pi 1.9.1 hosted-terminal
-   regressions above (first-run intro input capture and `native_id: null` wait
-   timeout) and guard OpenCode native resume (`opencode run --session <id>`) so
-   missing IDs fail closed instead of silently creating a new session.
+1. **Baseline fixes first (completed 2026-12-11):** Resolved the two Pi 1.9.1
+   hosted-terminal regressions above (first-run intro input capture and
+   `native_id: null` wait timeout), guarded OpenCode native resume
+   (`opencode run --session <id>`) so missing IDs fail closed instead of
+   silently creating a new session, and exposed explicit `--actor`,
+   `--auto-approve`, and exact `id`/`instance_id`/`runtime:native_id` handle
+   resolution in the Rust CLI for downstream consumers such as workflow engines.
 2. **Pilot (OpenCode):** Add an opt-in inbound ACP client backend using the
    official Rust ACP SDK (no Node/`acpx` runtime dependency; `acpx` stays a
    regression oracle only) targeting `opencode acp`. Keep run locks,

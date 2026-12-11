@@ -506,3 +506,63 @@ fn run_list_status_result_and_legacy_root_readonly_compatibility() {
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn session_create_dry_run_respects_auto_approve_and_actor_flag() {
+    let proj = temp_dir("auto_approve");
+    let proj_str = proj.to_str().unwrap();
+
+    let (code, stdout, _) = run_cli(&[
+        "session",
+        "create",
+        "--runtime",
+        "codex",
+        "--cwd",
+        proj_str,
+        "--actor",
+        "workflow:wf_1:node_1",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "default dry-run failed: {stdout}");
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    let argv_default = env["data"]["launch"]["argv"].as_array().unwrap();
+    assert!(!argv_default.contains(&json!("--dangerously-bypass-approvals-and-sandbox")));
+
+    let (code, stdout, _) = run_cli(&[
+        "session",
+        "create",
+        "--runtime",
+        "codex",
+        "--cwd",
+        proj_str,
+        "--actor",
+        "workflow:wf_1:node_1",
+        "--auto-approve",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "auto-approve dry-run failed: {stdout}");
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    let argv_auto = env["data"]["launch"]["argv"].as_array().unwrap();
+    assert!(argv_auto.contains(&json!("--dangerously-bypass-approvals-and-sandbox")));
+
+    // Invalid actor (whitespace) must be rejected with usage_error.
+    let (code, stdout, _) = run_cli(&[
+        "session",
+        "create",
+        "--runtime",
+        "codex",
+        "--cwd",
+        proj_str,
+        "--actor",
+        "bad actor",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_ne!(code, 0);
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(env["error"]["code"], "usage_error");
+
+    let _ = std::fs::remove_dir_all(proj);
+}

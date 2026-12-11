@@ -149,6 +149,10 @@ enum SessionCommands {
         mcp_servers: Option<String>,
         #[arg(long = "mcp-servers-file")]
         mcp_servers_file: Option<String>,
+        #[arg(long, default_value = "local-user")]
+        actor: String,
+        #[arg(long = "auto-approve")]
+        auto_approve: bool,
     },
     Resume {
         #[arg(long)]
@@ -167,6 +171,10 @@ enum SessionCommands {
         mcp_servers: Option<String>,
         #[arg(long = "mcp-servers-file")]
         mcp_servers_file: Option<String>,
+        #[arg(long, default_value = "local-user")]
+        actor: String,
+        #[arg(long = "auto-approve")]
+        auto_approve: bool,
     },
     Close {
         #[arg(long)]
@@ -177,6 +185,8 @@ enum SessionCommands {
         namespace: String,
         #[arg(long = "session-id")]
         session_id: String,
+        #[arg(long, default_value = "local-user")]
+        actor: String,
     },
     List {
         #[arg(long)]
@@ -213,6 +223,8 @@ enum RunCommands {
         on_busy: String,
         #[arg(long = "dry-run")]
         dry_run: bool,
+        #[arg(long, default_value = "local-user")]
+        actor: String,
     },
     Wait {
         #[arg(long)]
@@ -255,6 +267,8 @@ enum RunCommands {
         namespace: String,
         #[arg(long = "run-id")]
         run_id: String,
+        #[arg(long, default_value = "local-user")]
+        actor: String,
     },
     List {
         #[arg(long)]
@@ -550,6 +564,16 @@ fn build_controller(root: Option<&str>, namespace: &str) -> LocalController {
     LocalController::new(resolved, Some(namespace))
 }
 
+fn build_controller_with_policy(
+    root: Option<&str>,
+    namespace: &str,
+    auto_approve: bool,
+) -> LocalController {
+    let mut ctrl = build_controller(root, namespace);
+    ctrl.auto_approve = auto_approve;
+    ctrl
+}
+
 fn cmd_version() -> Value {
     json!({
         "package": PACKAGE_NAME,
@@ -638,7 +662,10 @@ fn cmd_session_create(
     dry_run: bool,
     mcp_servers: Option<&str>,
     mcp_servers_file: Option<&str>,
+    actor: &str,
+    auto_approve: bool,
 ) -> Result<Value, ControlError> {
+    let resolved_actor = validate_key(actor, "--actor")?;
     let resolved_cwd = validate_cwd(cwd)?;
     guard_create_directory(&resolved_cwd)?;
     let servers = resolve_mcp_servers(mcp_servers, mcp_servers_file)?;
@@ -655,6 +682,7 @@ fn cmd_session_create(
                 Some(&resolved_cwd),
                 &CreatePlanOptions {
                     model,
+                    auto_approve,
                     mcp_servers: &servers,
                     ..Default::default()
                 },
@@ -697,9 +725,9 @@ fn cmd_session_create(
         }));
     }
 
-    let ctrl = build_controller(root, namespace);
+    let ctrl = build_controller_with_policy(root, namespace, auto_approve);
     if let Some(rt) = runtime {
-        let handle = ctrl.create(rt, &resolved_cwd, model, &servers, "local-user")?;
+        let handle = ctrl.create(rt, &resolved_cwd, model, &servers, &resolved_actor)?;
         let mut data = json!({
             "dry_run": false,
             "status": "created",
@@ -712,7 +740,7 @@ fn cmd_session_create(
         if let Some(ref p) = resolved_prompt {
             let req_id = Uuid::new_v4().simple().to_string();
             let blocks = vec![json!({"type": "text", "text": p})];
-            let run_id = ctrl.start_turn(&handle.id, &blocks, &req_id, "queue", "local-user")?;
+            let run_id = ctrl.start_turn(&handle.id, &blocks, &req_id, "queue", &resolved_actor)?;
             if let Some(obj) = data.as_object_mut() {
                 obj.insert(
                     "run".into(),
@@ -736,6 +764,7 @@ fn cmd_session_create(
             prompt: resolved_prompt.as_deref(),
             model,
             mcp_servers: &servers,
+            actor: &resolved_actor,
             ..Default::default()
         },
     )?;
@@ -754,7 +783,10 @@ fn cmd_session_resume(
     dry_run: bool,
     mcp_servers: Option<&str>,
     mcp_servers_file: Option<&str>,
+    actor: &str,
+    auto_approve: bool,
 ) -> Result<Value, ControlError> {
+    let resolved_actor = validate_key(actor, "--actor")?;
     let sid = validate_key(session_id, "--session-id")?;
     let servers = resolve_mcp_servers(mcp_servers, mcp_servers_file)?;
     if dry_run {
@@ -765,8 +797,8 @@ fn cmd_session_resume(
             "next_commands": [],
         }));
     }
-    let ctrl = build_controller(root, namespace);
-    let handle = ctrl.resume(&sid, cwd, &servers, "local-user")?;
+    let ctrl = build_controller_with_policy(root, namespace, auto_approve);
+    let handle = ctrl.resume(&sid, cwd, &servers, &resolved_actor)?;
     Ok(json!({
         "dry_run": false,
         "status": "resumed",
@@ -781,10 +813,12 @@ fn cmd_session_close(
     root: Option<&str>,
     namespace: &str,
     session_id: &str,
+    actor: &str,
 ) -> Result<Value, ControlError> {
+    let resolved_actor = validate_key(actor, "--actor")?;
     let sid = validate_key(session_id, "--session-id")?;
     let ctrl = build_controller(root, namespace);
-    ctrl.close_session(&sid, "local-user")?;
+    ctrl.close_session(&sid, &resolved_actor)?;
     Ok(json!({"status": "closed", "session_id": sid}))
 }
 
@@ -830,7 +864,9 @@ fn cmd_run_submit(
     request_id: Option<&str>,
     on_busy: &str,
     dry_run: bool,
+    actor: &str,
 ) -> Result<Value, ControlError> {
+    let resolved_actor = validate_key(actor, "--actor")?;
     let sid = validate_key(session_id, "--session-id")?;
     let text = read_prompt(prompt, prompt_file)?;
     let req_id = match request_id {
@@ -857,7 +893,7 @@ fn cmd_run_submit(
         }));
     }
     let ctrl = build_controller(root, namespace);
-    let run_id = ctrl.start_turn(&sid, &blocks, &req_id, on_busy, "local-user")?;
+    let run_id = ctrl.start_turn(&sid, &blocks, &req_id, on_busy, &resolved_actor)?;
     Ok(json!({
         "dry_run": false,
         "status": "submitted",
@@ -987,10 +1023,12 @@ fn cmd_run_interrupt(
     root: Option<&str>,
     namespace: &str,
     run_id: &str,
+    actor: &str,
 ) -> Result<Value, ControlError> {
+    let resolved_actor = validate_key(actor, "--actor")?;
     let rid = validate_key(run_id, "--run-id")?;
     let ctrl = build_controller(root, namespace);
-    ctrl.interrupt(&rid, "local-user")?;
+    ctrl.interrupt(&rid, &resolved_actor)?;
     Ok(json!({
         "status": "interrupt_requested",
         "run_id": rid,
@@ -1156,6 +1194,8 @@ fn run() -> i32 {
                 dry_run,
                 mcp_servers,
                 mcp_servers_file,
+                actor,
+                auto_approve,
             } => match cmd_session_create(
                 root.as_deref(),
                 &namespace,
@@ -1167,6 +1207,8 @@ fn run() -> i32 {
                 dry_run,
                 mcp_servers.as_deref(),
                 mcp_servers_file.as_deref(),
+                &actor,
+                auto_approve,
             ) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
@@ -1180,6 +1222,8 @@ fn run() -> i32 {
                 dry_run,
                 mcp_servers,
                 mcp_servers_file,
+                actor,
+                auto_approve,
             } => match cmd_session_resume(
                 root.as_deref(),
                 &namespace,
@@ -1188,6 +1232,8 @@ fn run() -> i32 {
                 dry_run,
                 mcp_servers.as_deref(),
                 mcp_servers_file.as_deref(),
+                &actor,
+                auto_approve,
             ) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
@@ -1197,7 +1243,8 @@ fn run() -> i32 {
                 root,
                 namespace,
                 session_id,
-            } => match cmd_session_close(root.as_deref(), &namespace, &session_id) {
+                actor,
+            } => match cmd_session_close(root.as_deref(), &namespace, &session_id, &actor) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
             },
@@ -1228,6 +1275,7 @@ fn run() -> i32 {
                 request_id,
                 on_busy,
                 dry_run,
+                actor,
             } => match cmd_run_submit(
                 root.as_deref(),
                 &namespace,
@@ -1237,6 +1285,7 @@ fn run() -> i32 {
                 request_id.as_deref(),
                 &on_busy,
                 dry_run,
+                &actor,
             ) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
@@ -1280,7 +1329,8 @@ fn run() -> i32 {
                 root,
                 namespace,
                 run_id,
-            } => match cmd_run_interrupt(root.as_deref(), &namespace, &run_id) {
+                actor,
+            } => match cmd_run_interrupt(root.as_deref(), &namespace, &run_id, &actor) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
             },

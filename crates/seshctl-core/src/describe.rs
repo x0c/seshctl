@@ -142,6 +142,26 @@ fn arg_run_id() -> ParamSpec {
     )
 }
 
+fn arg_actor() -> ParamSpec {
+    param(
+        "--actor",
+        false,
+        None,
+        json!("local-user"),
+        "Audit actor identity recorded for this operation.",
+    )
+}
+
+fn arg_auto_approve() -> ParamSpec {
+    param(
+        "--auto-approve",
+        false,
+        None,
+        json!(false),
+        "Pass the runtime's non-interactive auto-approval flags on launch or resume.",
+    )
+}
+
 pub fn command_catalog() -> Vec<CommandSpec> {
     vec![
         CommandSpec {
@@ -229,6 +249,8 @@ pub fn command_catalog() -> Vec<CommandSpec> {
                 arg_dry_run(),
                 arg_mcp(),
                 arg_mcp_file(),
+                arg_actor(),
+                arg_auto_approve(),
             ],
             examples: vec![
                 "session create --runtime pi --cwd /tmp/proj".into(),
@@ -254,6 +276,8 @@ pub fn command_catalog() -> Vec<CommandSpec> {
                 arg_dry_run(),
                 arg_mcp(),
                 arg_mcp_file(),
+                arg_actor(),
+                arg_auto_approve(),
             ],
             examples: vec!["session resume --session-id ses_abc".into()],
         },
@@ -261,7 +285,13 @@ pub fn command_catalog() -> Vec<CommandSpec> {
             command: "session close".into(),
             summary: "Cancel owned work and release resources; never deletes history.".into(),
             risk: "write_local".into(),
-            params: vec![arg_json(), arg_root(), arg_namespace(), arg_session_id()],
+            params: vec![
+                arg_json(),
+                arg_root(),
+                arg_namespace(),
+                arg_session_id(),
+                arg_actor(),
+            ],
             examples: vec!["session close --session-id ses_abc".into()],
         },
         CommandSpec {
@@ -309,6 +339,7 @@ pub fn command_catalog() -> Vec<CommandSpec> {
                     "Disposition when the session is busy.",
                 ),
                 arg_dry_run(),
+                arg_actor(),
             ],
             examples: vec![
                 "run submit --session-id ses_abc --prompt 'fix the login retry'".into(),
@@ -369,7 +400,13 @@ pub fn command_catalog() -> Vec<CommandSpec> {
             command: "run interrupt".into(),
             summary: "Request cancellation of exactly this run; never unrelated work.".into(),
             risk: "write_local".into(),
-            params: vec![arg_json(), arg_root(), arg_namespace(), arg_run_id()],
+            params: vec![
+                arg_json(),
+                arg_root(),
+                arg_namespace(),
+                arg_run_id(),
+                arg_actor(),
+            ],
             examples: vec!["run interrupt --run-id run_abc".into()],
         },
         CommandSpec {

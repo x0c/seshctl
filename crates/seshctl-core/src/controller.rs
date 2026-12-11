@@ -258,6 +258,81 @@ impl SessionRegistry {
         })
     }
 
+    /// Resolve a session by exact `id`, exact `instance_id`, or exact
+    /// `<runtime>:<native_id>` without guessing or recency fallback.
+    pub fn resolve_exact(&self, target: &str) -> Result<SessionRow, ControlError> {
+        let conn = self.open_read()?;
+        let query_exact_id = conn.query_row(
+            "SELECT id,runtime,cwd,native_id,instance_id,pane,title,history_path,\
+             identity_evidence,status,actor,created_at,updated_at FROM sessions WHERE id=?",
+            params![target],
+            Self::row_from_sql,
+        );
+        match query_exact_id {
+            Ok(row) => return Ok(row),
+            Err(rusqlite::Error::QueryReturnedNoRows) => {}
+            Err(other) => return Err(map_sqlite_err(other)),
+        }
+
+        let mut by_instance = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id,runtime,cwd,native_id,instance_id,pane,title,history_path,\
+                     identity_evidence,status,actor,created_at,updated_at FROM sessions WHERE instance_id=?",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map(params![target], Self::row_from_sql)
+                .map_err(map_sqlite_err)?;
+            for row in rows {
+                by_instance.push(row.map_err(map_sqlite_err)?);
+            }
+        }
+        if by_instance.len() == 1 {
+            return Ok(by_instance.remove(0));
+        }
+        if by_instance.len() > 1 {
+            return Err(ControlError::conflict(format!(
+                "ambiguous session instance_id: {target}"
+            )));
+        }
+
+        if let Some((rt, nid)) = target.split_once(':') {
+            if !rt.is_empty() && !nid.is_empty() {
+                let mut by_native = Vec::new();
+                {
+                    let mut stmt = conn
+                        .prepare(
+                            "SELECT id,runtime,cwd,native_id,instance_id,pane,title,history_path,\
+                             identity_evidence,status,actor,created_at,updated_at FROM sessions WHERE runtime=? AND native_id=?",
+                        )
+                        .map_err(map_sqlite_err)?;
+                    let rows = stmt
+                        .query_map(params![rt, nid], Self::row_from_sql)
+                        .map_err(map_sqlite_err)?;
+                    for row in rows {
+                        by_native.push(row.map_err(map_sqlite_err)?);
+                    }
+                }
+                if by_native.len() == 1 {
+                    return Ok(by_native.remove(0));
+                }
+                if by_native.len() > 1 {
+                    return Err(ControlError::conflict(format!(
+                        "ambiguous native session reference: {target}"
+                    )));
+                }
+            }
+        }
+
+        Err(
+            ControlError::not_found(format!("unknown controlled session: {target}")).with_hint(
+                "session list with the same --root/--namespace shows every session that exists.",
+            ),
+        )
+    }
+
     pub fn list(&self, cwd: Option<&str>) -> Result<Vec<SessionRow>, ControlError> {
         if !self.exists() {
             return Ok(Vec::new());
@@ -734,7 +809,7 @@ impl SessionController for LocalController {
         mcp_servers: &[Value],
         actor: &str,
     ) -> Result<SessionHandle, ControlError> {
-        let mut row = self.sessions().get(session_id)?;
+        let mut row = self.sessions().resolve_exact(session_id)?;
         if let Some(requested_cwd) = cwd {
             if requested_cwd != row.cwd {
                 return Err(ControlError::conflict(format!(
@@ -907,11 +982,13 @@ impl SessionController for LocalController {
     }
 
     fn close_session(&self, session_id: &str, actor: &str) -> Result<(), ControlError> {
-        let mut row = self.sessions().get(session_id)?;
+        let mut row = self.sessions().resolve_exact(session_id)?;
+        let resolved_id = row.id.clone();
         if let Ok(store) = self.run_store() {
             if let Ok(unsettled) = store.unsettled() {
                 for run in unsettled {
-                    if run.get("session_ref").and_then(Value::as_str) == Some(session_id) {
+                    if run.get("session_ref").and_then(Value::as_str) == Some(resolved_id.as_str())
+                    {
                         if let Some(rid) = run.get("run_id").and_then(Value::as_str) {
                             let _ = self.interrupt(rid, actor);
                         }
@@ -1094,6 +1171,47 @@ mod tests {
         assert_eq!(settled["delivery"], "rejected");
         assert_eq!(settled["execution"], "failed");
         assert_eq!(settled["error"]["code"], "queue_timeout");
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resolve_exact_matches_id_instance_and_native_ref_without_guessing() {
+        let root =
+            std::env::temp_dir().join(format!("seshctl_resolve_test_{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let reg = SessionRegistry::new(root.clone(), "workflow");
+        let row = SessionRow {
+            id: "ses_local_1".into(),
+            runtime: "codex".into(),
+            cwd: "/tmp/proj".into(),
+            native_id: Some("native-abc".into()),
+            instance_id: Some("inst_keepalive_1".into()),
+            pane: None,
+            title: None,
+            history_path: None,
+            identity_evidence: None,
+            status: "closed".into(),
+            actor: "wf:1:n1".into(),
+            created_at: 1.0,
+            updated_at: 1.0,
+        };
+        reg.put(row, "wf:1:n1", "fixture.setup").expect("put");
+
+        assert_eq!(reg.resolve_exact("ses_local_1").unwrap().id, "ses_local_1");
+        assert_eq!(
+            reg.resolve_exact("inst_keepalive_1").unwrap().id,
+            "ses_local_1"
+        );
+        assert_eq!(
+            reg.resolve_exact("codex:native-abc").unwrap().id,
+            "ses_local_1"
+        );
+        assert_eq!(
+            reg.resolve_exact("claude:native-abc").unwrap_err().code,
+            "not_found"
+        );
+        assert_eq!(reg.resolve_exact("missing").unwrap_err().code, "not_found");
 
         let _ = std::fs::remove_dir_all(root);
     }
