@@ -139,6 +139,19 @@ but `run wait --timeout 10` timed out and the session record still had
 `native_id: null`. First-run readiness and native binding need separate checks.
 The fixture toggle is not a recommendation to change user settings.
 
+Baseline acceptance for the Rust controller: its automation-owned Pi terminal
+uses the runtime's regular mode at launch, which avoids the fullscreen intro
+without changing any settings. It waits for the empty composer before typing;
+trust dialogs, drafts and timed-out startup fail before sending input. Pure
+native plans for external hosts preserve runtime defaults. Exact binding
+consumes SeshKit's `history_path` locator and requires the correlated native
+user record in the same workspace, including equivalent filesystem aliases. Before a new
+OpenCode process resumes a stored session, the controller must verify the
+exact ID and locator through SeshKit; a missing or changed source fails before
+launch. Pure plan commands remain side-effect-free. The Rust API centralizes
+native fork and external headless continuation argv; hosts still pick the
+source and decide when a native fork is available.
+
 ## Planned inbound ACP client backend (2026-12-11, not yet implemented)
 
 SeshCtl's existing `seshctl acp` command is an **outward** ACP server. To reduce

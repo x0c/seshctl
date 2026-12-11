@@ -133,6 +133,7 @@ pub fn blocked_input_cause(raw: Option<&str>) -> Option<&'static str> {
     let lower = text.to_lowercase();
     if lower.contains("do you trust the files in this folder")
         || lower.contains("trust this folder")
+        || lower.contains("trust project folder?") && lower.contains("trust (this session only)")
         || lower.contains("yes, proceed") && lower.contains("no, exit")
     {
         return Some("workspace_trust_dialog");
@@ -768,6 +769,33 @@ impl TmuxBackend {
         Ok(())
     }
 
+    fn wait_for_owned_pi_composer(&self, pane: &str) -> Result<(), ControlError> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(screen) = self.capture(pane) {
+                if let Some(cause) = blocked_input_cause(Some(&screen)) {
+                    return Err(ControlError::conflict(format!(
+                        "Pi input is blocked by {cause}."
+                    )));
+                }
+                if let Some(draft) = composer_region("pi", &screen)? {
+                    if draft.trim().is_empty() {
+                        return Ok(());
+                    }
+                    return Err(ControlError::conflict(
+                        "Pi's input contains a draft; refusing to overwrite it.",
+                    ));
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(ControlError::conflict(
+                    "Pi's input did not become ready; no prompt was sent.",
+                ));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Submit text with runtime-specific composer-region verification.
     ///
     /// Holds the per-pane input lock across the entire paste + Enter + verify
@@ -783,6 +811,9 @@ impl TmuxBackend {
         submit: bool,
     ) -> Result<(), ControlError> {
         let _guard = self.acquire_pane_lock(pane)?;
+        if runtime_id == "pi" && self.binding.is_none() {
+            self.wait_for_owned_pi_composer(pane)?;
+        }
         self.paste_text_unlocked(pane, text)?;
         if !submit {
             return Ok(());

@@ -538,7 +538,7 @@ dependencies = [
 [[package]]
 name = "seshkit-core"
 version = "0.4.0"
-source = "git+https://github.com/x0c/seshkit?rev=1fc72ff5a674610c883d12c9871bd2f99bf3da5c#1fc72ff5a674610c883d12c9871bd2f99bf3da5c"
+source = "git+https://github.com/x0c/seshkit?rev=07f03771d506dfe082aae529648ad322106c78b9#07f03771d506dfe082aae529648ad322106c78b9"
 dependencies = [
  "memchr",
  "rayon",

@@ -131,6 +131,17 @@ pub struct ResumePlanOptions<'a> {
     pub extra_args: &'a [String],
 }
 
+/// Extra flags for a terminal owned by the automation controller, not user-facing launch plans.
+pub fn owned_terminal_args(runtime: &str) -> Vec<String> {
+    // Pi 1.5.2 and 1.9.1 both support regular mode. The Radius startup overlay
+    // is fullscreen-only and can consume the first automated submit.
+    if runtime == "pi" {
+        vec!["--tui-mode".into(), "regular".into()]
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn builtin_profiles() -> Vec<RuntimeProfile> {
     vec![
         RuntimeProfile {
@@ -845,6 +856,118 @@ pub fn build_resume_plan(
     })
 }
 
+/// Pure interactive launch with an initial prompt and optional readable directory.
+pub fn build_initial_prompt_plan(
+    runtime: &str,
+    cwd: Option<&str>,
+    prompt: &str,
+    additional_dir: Option<&str>,
+    auto_approve: bool,
+) -> Result<LaunchPlan, ControlError> {
+    let mut plan = build_create_plan(
+        runtime,
+        cwd,
+        &CreatePlanOptions {
+            auto_approve,
+            ..Default::default()
+        },
+    )?;
+    if let Some(dir) = additional_dir.filter(|dir| !dir.is_empty()) {
+        if runtime == "claude" {
+            plan.argv.splice(1..1, ["--add-dir".into(), dir.into()]);
+        } else if matches!(runtime, "codex" | "cursor") {
+            plan.argv.extend(["--add-dir".into(), dir.into()]);
+        }
+    }
+    match runtime {
+        "opencode" => plan.argv.push("--prompt".into()),
+        "antigravity" => plan.argv.push("-i".into()),
+        _ => {}
+    }
+    plan.argv.push(prompt.into());
+    Ok(plan)
+}
+
+/// Plan a native fork. The host owns source selection, feature probing, and any disk-copy fallback.
+pub fn build_fork_plan(
+    runtime: &str,
+    source: &ResumeSessionMapping<'_>,
+    auto_approve: bool,
+) -> Result<LaunchPlan, ControlError> {
+    if !matches!(runtime, "claude" | "codex" | "opencode" | "pi") {
+        return Err(ControlError::unsupported(format!(
+            "Native session fork is not supported for {runtime}."
+        )));
+    }
+    let mut plan = build_resume_plan(
+        runtime,
+        source,
+        &ResumePlanOptions {
+            auto_approve,
+            ..Default::default()
+        },
+    )?;
+    match runtime {
+        "claude" => plan.argv.push("--fork-session".into()),
+        "codex" => plan.argv[1] = "fork".into(),
+        "opencode" => plan.argv.push("--fork".into()),
+        "pi" => {
+            let index = plan.argv.len() - 2;
+            plan.argv[index] = "--fork".into();
+        }
+        _ => unreachable!(),
+    }
+    Ok(plan)
+}
+
+/// Pure external continuation command. It does not validate or open the source.
+pub fn build_headless_continuation_plan(
+    runtime: &str,
+    source: &ResumeSessionMapping<'_>,
+    prompt: &str,
+    auto_approve: bool,
+) -> Result<LaunchPlan, ControlError> {
+    let mut plan = build_resume_plan(
+        runtime,
+        source,
+        &ResumePlanOptions {
+            auto_approve,
+            ..Default::default()
+        },
+    )?;
+    match runtime {
+        "claude" => plan.argv.extend(["--print".into(), prompt.into()]),
+        "cursor" => {
+            // Headless printing inherits the workspace trust policy. Only the
+            // automation approval setting belongs on this route.
+            if plan.argv.get(2).is_some_and(|arg| arg == "--trust") {
+                plan.argv.remove(2);
+            }
+            plan.argv.extend(["--print".into(), prompt.into()]);
+        }
+        "codex" => {
+            plan.argv.insert(1, "exec".into());
+            plan.argv.push(prompt.into());
+        }
+        "opencode" => {
+            plan.argv.insert(1, "run".into());
+            plan.argv.push(prompt.into());
+        }
+        "pi" => plan.argv.extend(["-p".into(), prompt.into()]),
+        "antigravity" => {
+            let n = plan.argv.len();
+            plan.argv.splice(n - 2..n - 2, ["-p".into(), prompt.into()]);
+            plan.argv.extend(["--output-format".into(), "json".into()]);
+        }
+        _ => {
+            return Err(ControlError::unsupported(format!(
+                "Headless continuation is not supported for {runtime}."
+            )))
+        }
+    }
+    Ok(plan)
+}
+
 fn is_executable_file(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
@@ -1114,6 +1237,88 @@ mod tests {
         )
         .expect("codex resume");
         assert_eq!(codex.argv, vec!["codex", "resume", "abc-123"]);
+    }
+
+    #[test]
+    fn native_fork_and_headless_plans_keep_exact_source_and_argument_order() {
+        let source = ResumeSessionMapping {
+            id: Some("exact-id"),
+            path: Some("/tmp/pi.jsonl"),
+            cwd: Some("/tmp"),
+        };
+        for (runtime, expected) in [
+            (
+                "claude",
+                vec!["claude", "--resume", "exact-id", "--fork-session"],
+            ),
+            ("codex", vec!["codex", "fork", "exact-id"]),
+            ("opencode", vec!["opencode", "-s", "exact-id", "--fork"]),
+            ("pi", vec!["pi", "--fork", "/tmp/pi.jsonl"]),
+        ] {
+            assert_eq!(
+                build_fork_plan(runtime, &source, false).unwrap().argv,
+                expected
+            );
+        }
+        for (runtime, expected) in [
+            (
+                "claude",
+                vec!["claude", "--resume", "exact-id", "--print", "test prompt"],
+            ),
+            (
+                "codex",
+                vec!["codex", "exec", "resume", "exact-id", "test prompt"],
+            ),
+            (
+                "opencode",
+                vec!["opencode", "run", "-s", "exact-id", "test prompt"],
+            ),
+            (
+                "cursor",
+                vec!["agent", "--resume", "exact-id", "--print", "test prompt"],
+            ),
+            (
+                "pi",
+                vec!["pi", "--session", "/tmp/pi.jsonl", "-p", "test prompt"],
+            ),
+            (
+                "antigravity",
+                vec![
+                    "agy",
+                    "-p",
+                    "test prompt",
+                    "--conversation",
+                    "exact-id",
+                    "--output-format",
+                    "json",
+                ],
+            ),
+        ] {
+            assert_eq!(
+                build_headless_continuation_plan(runtime, &source, "test prompt", false)
+                    .unwrap()
+                    .argv,
+                expected
+            );
+        }
+        assert!(build_fork_plan(
+            "pi",
+            &ResumeSessionMapping {
+                path: None,
+                ..source.clone()
+            },
+            false
+        )
+        .is_err());
+        assert!(build_headless_continuation_plan(
+            "opencode",
+            &ResumeSessionMapping { id: None, ..source },
+            "test",
+            false
+        )
+        .is_err());
+        assert_eq!(owned_terminal_args("pi"), ["--tui-mode", "regular"]);
+        assert!(owned_terminal_args("opencode").is_empty());
     }
 
     #[test]

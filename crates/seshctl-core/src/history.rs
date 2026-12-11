@@ -13,6 +13,69 @@ use serde_json::Value;
 use crate::correlation::{correlate, DEFAULT_NAMESPACE};
 use crate::errors::ControlError;
 
+pub(crate) fn same_native_path(a: &Path, b: &Path) -> bool {
+    a == b
+        || a.canonicalize()
+            .ok()
+            .zip(b.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b)
+}
+
+fn history_home() -> PathBuf {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Reject missing or mismatched native OpenCode sessions before a create-capable launch.
+/// Keep pure launch plans separate; this check uses SeshKit's exact catalog lookup.
+pub fn verify_resume_source(
+    runtime: &str,
+    native_id: Option<&str>,
+    history_path: Option<&str>,
+    cwd: &str,
+) -> Result<(), ControlError> {
+    if runtime != "opencode" {
+        return Ok(());
+    }
+    let id = native_id
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| {
+            ControlError::not_found("OpenCode resume requires an existing full session ID.")
+        })?;
+    let path = history_path
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| {
+            ControlError::not_found("OpenCode resume requires a verified native history path.")
+        })?;
+    if !Path::new(path).is_file() {
+        return Err(ControlError::not_found(
+            "OpenCode's recorded native history file is missing.",
+        ));
+    }
+    let opts = seshkit_core::parsers::ScanOptions {
+        home: history_home(),
+        limit: 1,
+        include_missing_cwd: false,
+    };
+    let exact = seshkit_core::parsers::parser_by_id(runtime)
+        .and_then(|parser| parser.find_exact(id, &opts))
+        .filter(|session| session.id == id)
+        .ok_or_else(|| {
+            ControlError::not_found(
+                "OpenCode session does not exist in the current native history store.",
+            )
+        })?;
+    if !same_native_path(Path::new(path), Path::new(&exact.path))
+        || !same_native_path(Path::new(cwd), Path::new(&exact.cwd))
+    {
+        return Err(ControlError::conflict(
+            "OpenCode session no longer matches its recorded history path and workspace.",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActivityObservation {
     pub schema: String,
@@ -74,11 +137,8 @@ impl HistoryObserver {
         cwd: Option<&str>,
         limit: usize,
     ) -> Result<Vec<Value>, ControlError> {
-        let home = env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
         let query = seshkit_core::commands::ListQuery {
-            home,
+            home: history_home(),
             runtime: runtime.map(str::to_string),
             status: None,
             cwd: cwd.map(str::to_string),

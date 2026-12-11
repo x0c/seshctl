@@ -103,6 +103,139 @@ fn plan_create_and_resume_cover_all_six_runtimes() {
     let _ = std::fs::remove_dir_all(proj);
 }
 
+#[cfg(unix)]
+#[test]
+fn pi_cold_owned_pane_delivers_once_and_binds_native_history() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !Command::new("tmux")
+        .arg("-V")
+        .output()
+        .is_ok_and(|out| out.status.success())
+    {
+        eprintln!("tmux unavailable; skipping hosted Pi fixture");
+        return;
+    }
+    // AF_UNIX socket names must be short even under macOS's long TMPDIR.
+    let root = PathBuf::from("/tmp").join(format!("sctl-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir(&root).unwrap();
+    let home = root.join("home");
+    let workspace = root.join("workspace");
+    let shims = root.join("bin");
+    let state = root.join("state");
+    let session_dir = home.join(".pi/agent/sessions/cold-test");
+    let socket = seshctl_core::terminal::socket_name_for(Some(&state), "cold");
+    struct Cleanup {
+        root: PathBuf,
+        socket: String,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = Command::new("tmux")
+                .env("TMUX_TMPDIR", &self.root)
+                .args(["-L", &self.socket, "kill-server"])
+                .output();
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+    let _cleanup = Cleanup {
+        root: root.clone(),
+        socket: socket.clone(),
+    };
+    for dir in [&home, &workspace, &shims, &session_dir] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let history = session_dir.join("synthetic.jsonl");
+    let pi = shims.join("pi");
+    std::fs::write(&pi, r#"#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] && [ "$1" = --tui-mode ] && [ "$2" = regular ] || exit 27
+stty -echo
+sleep 0.3
+rule='────────────────────────────────────────'
+printf '%s\n\n%s\n' "$rule" "$rule"
+IFS= read -r prompt
+IFS= read -r blank
+IFS= read -r marker
+[ "$prompt" = 'isolated Pi fixture' ] && [ -z "$blank" ] || exit 28
+case "$marker" in '[session-control run='*' message=initial]') ;; *) exit 29 ;; esac
+printf '%s\n' "$TEST_PI_HEADER" > "$TEST_PI_HISTORY"
+printf '{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-11T02:00:01Z","message":{"role":"user","content":"%s\\n\\n%s"}}\n' "$prompt" "$marker" >> "$TEST_PI_HISTORY"
+printf '%s\n' '{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-12-11T02:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"fixture response"}],"stopReason":"stop"}}' >> "$TEST_PI_HISTORY"
+while IFS= read -r _; do :; done
+"#).unwrap();
+    std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let search_path = std::env::join_paths(
+        std::iter::once(shims).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let header = json!({"type":"session","version":3,"id":"fixture-pi", "cwd":workspace, "timestamp":"2026-12-11T02:00:00Z"});
+    let call = |args: &[&str]| {
+        let out = Command::new(bin())
+            .args(args)
+            .args([
+                "--root",
+                state.to_str().unwrap(),
+                "--namespace",
+                "cold",
+                "--json",
+            ])
+            .env("HOME", &home)
+            .env("PATH", &search_path)
+            .env("TMUX_TMPDIR", &root)
+            .env("PI_CODING_AGENT_DIR", home.join(".pi/agent"))
+            .env_remove("PI_CODING_AGENT_SESSION_DIR")
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("TEST_PI_HEADER", header.to_string())
+            .env("TEST_PI_HISTORY", &history)
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&out.stdout).expect("JSON envelope");
+        if !out.status.success() {
+            let pane = Command::new("tmux")
+                .env("TMUX_TMPDIR", &root)
+                .args(["-L", &socket, "capture-pane", "-p", "-S", "-100"])
+                .output()
+                .unwrap();
+            panic!(
+                "CLI failed: {value}; screen={:?}; history={:?}",
+                String::from_utf8_lossy(&pane.stdout),
+                std::fs::read_to_string(&history)
+            );
+        }
+        value["data"].clone()
+    };
+    let created = call(&[
+        "session",
+        "create",
+        "--runtime",
+        "pi",
+        "--cwd",
+        workspace.to_str().unwrap(),
+    ]);
+    let sid = created["session"]["id"].as_str().unwrap();
+    let submit = [
+        "run",
+        "submit",
+        "--session-id",
+        sid,
+        "--prompt",
+        "isolated Pi fixture",
+        "--request-id",
+        "only-once",
+    ];
+    let receipt = call(&submit);
+    let run_id = receipt["run"]["run_id"].as_str().unwrap();
+    assert_eq!(call(&submit)["run"]["run_id"], run_id);
+    let settled = call(&["run", "wait", "--run-id", run_id, "--timeout", "5"]);
+    assert_eq!(settled["run"]["state"], "completed");
+    assert_eq!(settled["run"]["final_response"], "fixture response");
+    let listed = call(&["session", "list"]);
+    assert_eq!(listed["sessions"][0]["native_id"], "fixture-pi");
+    call(&["session", "close", "--session-id", sid]);
+    assert!(history.is_file());
+}
+
 #[test]
 fn session_and_run_dry_run_and_error_envelopes() {
     let proj = temp_dir("dryrun");

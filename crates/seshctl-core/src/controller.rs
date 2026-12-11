@@ -17,13 +17,13 @@ use uuid::Uuid;
 
 use crate::correlation::{own_message, project_event, wire_prompt, DEFAULT_NAMESPACE as CORR_NS};
 use crate::errors::ControlError;
-use crate::history::HistoryObserver;
+use crate::history::{same_native_path, verify_resume_source, HistoryObserver};
 use crate::models::{
     normalize_prompt, prompt_text, ControlEvent, RunResult, RunState, SessionHandle,
 };
 use crate::runtime::{
     build_create_plan, build_resume_plan, check_executable, default_registry, describe_runtime,
-    CreatePlanOptions, ResumePlanOptions, ResumeSessionMapping,
+    owned_terminal_args, CreatePlanOptions, ResumePlanOptions, ResumeSessionMapping,
 };
 use crate::store::{default_home, is_settled, RunStore, DEFAULT_NAMESPACE};
 use crate::supervisor::observation_changes;
@@ -465,16 +465,22 @@ impl LocalController {
         if session_runs.is_empty() {
             return Ok(None);
         }
-        let candidates =
-            self.history()
-                .list_native_sessions(Some(&row.runtime), Some(&row.cwd), 30)?;
+        // The list projection's cwd filter is textual; an alias (e.g. /tmp on macOS)
+        // can differ from the canonical workspace returned by the control CLI.
+        let candidates = self
+            .history()
+            .list_native_sessions(Some(&row.runtime), None, 30)?;
         for cand in candidates {
-            let (Some(nid), Some(path_str)) = (
+            let (Some(nid), Some(path_str), Some(cwd)) = (
                 cand.get("id").and_then(Value::as_str),
-                cand.get("path").and_then(Value::as_str),
+                cand.get("history_path").and_then(Value::as_str),
+                cand.get("cwd").and_then(Value::as_str),
             ) else {
                 continue;
             };
+            if !same_native_path(Path::new(&row.cwd), Path::new(cwd)) {
+                continue;
+            }
             let Ok(obs) = self
                 .history()
                 .read_activity(&row.runtime, nid, Path::new(path_str))
@@ -686,6 +692,7 @@ impl SessionController for LocalController {
                 model,
                 auto_approve: self.auto_approve,
                 mcp_servers,
+                extra_args: &owned_terminal_args(runtime),
                 ..Default::default()
             },
         )?;
@@ -742,6 +749,12 @@ impl SessionController for LocalController {
                 return Ok(row.to_handle());
             }
         }
+        verify_resume_source(
+            &row.runtime,
+            row.native_id.as_deref(),
+            row.history_path.as_deref(),
+            &row.cwd,
+        )?;
         let plan = build_resume_plan(
             &row.runtime,
             &ResumeSessionMapping {
@@ -752,7 +765,7 @@ impl SessionController for LocalController {
             &ResumePlanOptions {
                 auto_approve: self.auto_approve,
                 mcp_servers,
-                ..Default::default()
+                extra_args: &owned_terminal_args(&row.runtime),
             },
         )?;
         check_executable(&plan)?;
@@ -1013,6 +1026,49 @@ mod tests {
         assert_eq!(err.code, "not_found");
         assert!(!ctrl.sessions().exists());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn opencode_rejects_missing_native_session_before_launch() {
+        let root = std::env::temp_dir().join(format!(
+            "seshctl_missing_resume_{}",
+            Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let controller = LocalController::new(Some(root.clone()), Some("resume-test"));
+        let row = SessionRow {
+            id: "ses_local".into(),
+            runtime: "opencode".into(),
+            cwd: root.to_string_lossy().into_owned(),
+            native_id: Some(format!("ses_{}", Uuid::new_v4().simple())),
+            instance_id: None,
+            pane: None,
+            title: None,
+            history_path: Some(root.join("missing.db").to_string_lossy().into_owned()),
+            identity_evidence: Some("marker_verified".into()),
+            status: "closed".into(),
+            actor: "test".into(),
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        controller
+            .sessions()
+            .put(row, "test", "fixture.setup")
+            .expect("fixture session");
+        let err = controller
+            .resume("ses_local", None, &[], "test")
+            .expect_err("missing source must fail before launch");
+        let current = controller
+            .sessions()
+            .get("ses_local")
+            .expect("unchanged record");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(err.code, "not_found");
+        assert!(err
+            .message
+            .contains("recorded native history file is missing"));
+        assert!(current.pane.is_none());
+        assert_eq!(current.status, "closed");
     }
 
     #[test]
