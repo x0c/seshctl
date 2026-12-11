@@ -972,6 +972,29 @@ impl RunStore {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Append one idempotent event row for `run_id` (used for live ACP streaming deltas).
+    pub fn record_event(
+        &self,
+        run_id: &str,
+        kind: &str,
+        identity: &str,
+        mut body: Map<String, Value>,
+    ) -> Result<(), ControlError> {
+        body.insert("kind".into(), Value::String(kind.to_string()));
+        let conn = self.open_write()?;
+        let res = Self::append_raw(&conn, run_id, identity, &body);
+        match res {
+            Ok(_) => {
+                conn.execute_batch("COMMIT;").map_err(map_sqlite_err)?;
+                Ok(())
+            }
+            Err(err) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                Err(err)
+            }
+        }
+    }
 }
 
 #[cfg(test)]

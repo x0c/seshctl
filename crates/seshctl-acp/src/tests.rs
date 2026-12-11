@@ -30,6 +30,7 @@ impl SessionController for FakeController {
             cwd: cwd.into(),
             native_id: None,
             instance_id: None,
+            backend: "tmux".into(),
         })
     }
     fn resume(
@@ -45,6 +46,7 @@ impl SessionController for FakeController {
             cwd: cwd.unwrap_or("/tmp").into(),
             native_id: None,
             instance_id: None,
+            backend: "tmux".into(),
         })
     }
     fn start_turn(

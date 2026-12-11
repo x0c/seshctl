@@ -4,6 +4,7 @@
 //! describing CLI commands, or building launch plans never spawns processes,
 //! creates storage, or mutates global runtime configuration.
 
+pub mod acp_client;
 pub mod besteffort;
 pub mod controller;
 pub mod correlation;
@@ -17,6 +18,10 @@ pub mod store;
 pub mod supervisor;
 pub mod terminal;
 
+pub use acp_client::{
+    acp_command_for_runtime, is_acp_pane, supports_inbound_acp, AcpClientProcess, AcpPromptOutcome,
+    ACP_PANE_PREFIX,
+};
 pub use besteffort::{
     create_session_best_effort, BestEffortAttempt, BestEffortOptions, BestEffortResult,
     DEFAULT_ATTEMPTS_PER_RUNTIME, DEFAULT_BACKOFF_BASE, DEFAULT_BACKOFF_CAP,

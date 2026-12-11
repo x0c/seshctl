@@ -566,3 +566,406 @@ fn session_create_dry_run_respects_auto_approve_and_actor_flag() {
 
     let _ = std::fs::remove_dir_all(proj);
 }
+
+#[cfg(unix)]
+#[test]
+fn inbound_acp_opencode_lifecycle_resume_cancel_permissions_and_fail_closed() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = temp_dir("acp_inbound");
+    let proj = root.join("proj");
+    std::fs::create_dir_all(&proj).expect("proj dir");
+    let state_file = root.join("fake_acp_state.json");
+    let script = root.join("fake_acp_server.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import json, os, sys, time
+from pathlib import Path
+
+state_path = Path(os.environ["FAKE_ACP_STATE"])
+def load_state():
+    if state_path.exists():
+        return json.loads(state_path.read_text())
+    return {"sessions": {}, "permissions": []}
+
+def save_state(st):
+    state_path.write_text(json.dumps(st))
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    mid = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": 1,
+            "agentCapabilities": {"sessionCapabilities": {"resume": {}}},
+        }})
+    elif method == "session/new":
+        st = load_state()
+        sid = "ses_acp_fake_1"
+        st["sessions"][sid] = {"cwd": params.get("cwd"), "history": []}
+        save_state(st)
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": sid}})
+    elif method in ("session/resume", "session/load"):
+        st = load_state()
+        sid = params.get("sessionId")
+        if sid not in st["sessions"]:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32002, "message": f"Session not found: {sid}"}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": sid}})
+    elif method == "session/prompt":
+        st = load_state()
+        sid = params.get("sessionId")
+        prompt_text = " ".join(b.get("text", "") for b in params.get("prompt", []) if isinstance(b, dict))
+        # Emit non-JSON stdout noise to verify SeshCtl ignores it.
+        sys.stdout.write("WARN: diagnostic noise not JSON\n")
+        sys.stdout.flush()
+        if "ASK_PERM" in prompt_text:
+            send({"jsonrpc": "2.0", "id": 9001, "method": "session/request_permission", "params": {
+                "options": [
+                    {"optionId": "opt_allow", "kind": "allow_once"},
+                    {"optionId": "opt_reject", "kind": "reject_once"},
+                ]
+            }})
+            reply = json.loads(sys.stdin.readline())
+            choice = reply.get("result", {}).get("outcome", {}).get("optionId", "none")
+            st["permissions"].append(choice)
+            save_state(st)
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"PERM={choice}"}},
+            }})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+        elif "SLOW_CANCEL" in prompt_text:
+            cancelled = False
+            start = time.monotonic()
+            import select
+            while time.monotonic() - start < 4.0:
+                rlist, _, _ = select.select([sys.stdin], [], [], 0.05)
+                if rlist:
+                    nxt = sys.stdin.readline().strip()
+                    if nxt and json.loads(nxt).get("method") == "session/cancel":
+                        cancelled = True
+                        break
+            if cancelled:
+                send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "cancelled"}})
+            else:
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                    "sessionId": sid,
+                    "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "LATE_AFTER_CANCEL"}},
+                }})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+        else:
+            prev = st["sessions"][sid]["history"]
+            has_old = any("TOKEN_ALPHA" in h for h in prev)
+            prev.append(prompt_text)
+            save_state(st)
+            reply_text = "RECALL_OK" if ("RECALL" in prompt_text and has_old) else f"ECHO:{prompt_text}"
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply_text}},
+            }})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+"#,
+    )
+    .expect("write fake acp script");
+    let mut perms = std::fs::metadata(&script).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script, perms).unwrap();
+
+    let run_acp = |args: &[&str]| -> (i32, String, String) {
+        let out = Command::new(bin())
+            .args(args)
+            .env("SESHCTL_ACP_CMD_OPENCODE", script.to_str().unwrap())
+            .env("FAKE_ACP_STATE", state_file.to_str().unwrap())
+            .output()
+            .expect("spawn seshctl");
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+
+    let root_str = root.to_str().unwrap();
+    let proj_str = proj.to_str().unwrap();
+
+    // 1. Non-opencode runtime must be rejected honestly in Phase 1 pilot.
+    let (code, stdout, _) = run_acp(&[
+        "session",
+        "create",
+        "--root",
+        root_str,
+        "--backend",
+        "acp",
+        "--runtime",
+        "claude",
+        "--cwd",
+        proj_str,
+        "--json",
+    ]);
+    assert_ne!(code, 0);
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(env["error"]["code"], "unsupported");
+
+    // 2. Create OpenCode ACP session.
+    let (code, stdout, stderr) = run_acp(&[
+        "session",
+        "create",
+        "--root",
+        root_str,
+        "--backend",
+        "acp",
+        "--runtime",
+        "opencode",
+        "--cwd",
+        proj_str,
+        "--actor",
+        "wf:acp:1",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "create failed: {stdout} {stderr}");
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    let sid = env["data"]["session"]["id"].as_str().unwrap().to_string();
+    assert_eq!(env["data"]["session"]["backend"], "acp");
+    assert_eq!(env["data"]["session"]["native_id"], "ses_acp_fake_1");
+
+    // 3. Cannot switch ACP session to tmux backend.
+    let (code, stdout, _) = run_acp(&[
+        "session",
+        "resume",
+        "--root",
+        root_str,
+        "--backend",
+        "tmux",
+        "--session-id",
+        &sid,
+        "--json",
+    ]);
+    assert_ne!(code, 0);
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(env["error"]["code"], "conflict");
+
+    // 4. Missing native ID fails closed without creating a session.
+    let (code, stdout, _) = run_acp(&[
+        "session",
+        "resume",
+        "--root",
+        root_str,
+        "--backend",
+        "acp",
+        "--runtime",
+        "opencode",
+        "--session-id",
+        "ses_does_not_exist",
+        "--cwd",
+        proj_str,
+        "--json",
+    ]);
+    assert_ne!(code, 0);
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(env["error"]["code"], "not_found");
+
+    // 5. Turn 1 + idempotency + Turn 2 cross-process context recall.
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "submit",
+        "--root",
+        root_str,
+        "--session-id",
+        &sid,
+        "--prompt",
+        "TOKEN_ALPHA",
+        "--request-id",
+        "req-acp-1",
+        "--actor",
+        "wf:acp:1",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "submit1 failed: {stdout}");
+    let run1 = serde_json::from_str::<Value>(&stdout).unwrap()["data"]["run"]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "wait",
+        "--root",
+        root_str,
+        "--run-id",
+        &run1,
+        "--timeout",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "wait1 failed: {stdout}");
+    let wait1: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(wait1["data"]["run"]["state"], "completed");
+    assert_eq!(wait1["data"]["run"]["final_response"], "ECHO:TOKEN_ALPHA");
+    assert_eq!(wait1["data"]["run"]["evidence"], "acp_prompt_response");
+
+    // Duplicate request_id returns identical run_id.
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "submit",
+        "--root",
+        root_str,
+        "--session-id",
+        &sid,
+        "--prompt",
+        "TOKEN_ALPHA",
+        "--request-id",
+        "req-acp-1",
+        "--actor",
+        "wf:acp:1",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap()["data"]["run"]["run_id"],
+        run1
+    );
+
+    // Turn 2 recalls TOKEN_ALPHA across a fresh ACP child process.
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "submit",
+        "--root",
+        root_str,
+        "--session-id",
+        &sid,
+        "--prompt",
+        "RECALL",
+        "--request-id",
+        "req-acp-2",
+        "--actor",
+        "wf:acp:1",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let run2 = serde_json::from_str::<Value>(&stdout).unwrap()["data"]["run"]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "wait",
+        "--root",
+        root_str,
+        "--run-id",
+        &run2,
+        "--timeout",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let wait2: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(wait2["data"]["run"]["state"], "completed");
+    assert_eq!(wait2["data"]["run"]["final_response"], "RECALL_OK");
+
+    // 6. Permission policy: default rejects, --auto-approve allows.
+    for (req_id, auto_approve, expected_choice) in [
+        ("req-perm-deny", false, "PERM=opt_reject"),
+        ("req-perm-allow", true, "PERM=opt_allow"),
+    ] {
+        let mut submit_args = vec![
+            "run",
+            "submit",
+            "--root",
+            root_str,
+            "--session-id",
+            &sid,
+            "--prompt",
+            "ASK_PERM",
+            "--request-id",
+            req_id,
+            "--json",
+        ];
+        if auto_approve {
+            submit_args.push("--auto-approve");
+        }
+        let (code, stdout, _) = run_acp(&submit_args);
+        assert_eq!(code, 0);
+        let rid = serde_json::from_str::<Value>(&stdout).unwrap()["data"]["run"]["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (code, stdout, _) = run_acp(&[
+            "run",
+            "wait",
+            "--root",
+            root_str,
+            "--run-id",
+            &rid,
+            "--timeout",
+            "10",
+            "--json",
+        ]);
+        assert_eq!(code, 0);
+        let w: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(w["data"]["run"]["final_response"], expected_choice);
+    }
+
+    // 7. Interrupt sends session/cancel and suppresses late output.
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "submit",
+        "--root",
+        root_str,
+        "--session-id",
+        &sid,
+        "--prompt",
+        "SLOW_CANCEL",
+        "--request-id",
+        "req-acp-cancel",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let run_cancel = serde_json::from_str::<Value>(&stdout).unwrap()["data"]["run"]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let (code, _, _) = run_acp(&[
+        "run",
+        "interrupt",
+        "--root",
+        root_str,
+        "--run-id",
+        &run_cancel,
+        "--actor",
+        "wf:acp:1",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let (code, stdout, _) = run_acp(&[
+        "run",
+        "wait",
+        "--root",
+        root_str,
+        "--run-id",
+        &run_cancel,
+        "--timeout",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let wc: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(wc["data"]["run"]["state"], "interrupted");
+    assert_ne!(
+        wc["data"]["run"]["final_response"].as_str().unwrap_or(""),
+        "LATE_AFTER_CANCEL"
+    );
+
+    let _ = std::fs::remove_dir_all(root);
+}

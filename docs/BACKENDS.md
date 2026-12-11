@@ -165,13 +165,18 @@ backend, inbound ACP client support is planned in stages:
    silently creating a new session, and exposed explicit `--actor`,
    `--auto-approve`, and exact `id`/`instance_id`/`runtime:native_id` handle
    resolution in the Rust CLI for downstream consumers such as workflow engines.
-2. **Pilot (OpenCode):** Add an opt-in inbound ACP client backend using the
-   official Rust ACP SDK (no Node/`acpx` runtime dependency; `acpx` stays a
-   regression oracle only) targeting `opencode acp`. Keep run locks,
-   idempotency, audit logging, approval policy and cancellation outside the ACP
-   transport; refuse missing IDs, never auto-switch ACP ↔ tmux mid-run after a
-   prompt may have been sent, and separate diagnostic stdout chunks from
-   completion evidence.
+2. **Pilot (OpenCode, completed 2026-12-11):** Added `seshctl_core::acp_client`
+   as an opt-in `--backend acp` client speaking ACP v1 JSON-RPC over stdio to
+   native `opencode acp` (zero Node/`acpx` runtime dependency). Run locks,
+   idempotency, audit logging, permission policy (`allow_once` with
+   `--auto-approve`, `reject_once` by default), live `assistant_delta` event
+   streaming and `session/cancel` interruption remain in SeshCtl. Missing IDs
+   fail closed (`not_found`), switching an existing session between `acp` and
+   `tmux` is refused (`conflict`), non-JSON stdout noise is ignored, and
+   completion evidence is strictly `acp_prompt_response`. Verified against both
+   a deterministic fake ACP server and real OpenCode 2.5.1 with loopback
+   inference (native seed → exact import → cross-process old-context recall →
+   missing-ID fail-closed → cancel).
 3. **Expansion (remaining runtimes):** Roll out Codex (`codex-acp`), Claude Code
    (`claude-acp`) and Pi (`pi-acp`, `load`-only with honest `resume: false` /
    `stdio_mcp: unsupported` flags and startup banner filtering) next. Gate

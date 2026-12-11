@@ -96,6 +96,18 @@ enum Commands {
         #[arg(long, default_value = "acp-client")]
         actor: String,
     },
+    /// Internal detached worker that executes one inbound ACP run to settlement.
+    #[command(name = "_acp-worker", hide = true)]
+    AcpWorker {
+        #[arg(long)]
+        root: Option<String>,
+        #[arg(long, default_value = "default")]
+        namespace: String,
+        #[arg(long = "run-id")]
+        run_id: String,
+        #[arg(long, default_value = "local-user")]
+        actor: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -153,6 +165,8 @@ enum SessionCommands {
         actor: String,
         #[arg(long = "auto-approve")]
         auto_approve: bool,
+        #[arg(long)]
+        backend: Option<String>,
     },
     Resume {
         #[arg(long)]
@@ -175,6 +189,10 @@ enum SessionCommands {
         actor: String,
         #[arg(long = "auto-approve")]
         auto_approve: bool,
+        #[arg(long)]
+        backend: Option<String>,
+        #[arg(long)]
+        runtime: Option<String>,
     },
     Close {
         #[arg(long)]
@@ -225,6 +243,8 @@ enum RunCommands {
         dry_run: bool,
         #[arg(long, default_value = "local-user")]
         actor: String,
+        #[arg(long = "auto-approve")]
+        auto_approve: bool,
     },
     Wait {
         #[arg(long)]
@@ -564,13 +584,26 @@ fn build_controller(root: Option<&str>, namespace: &str) -> LocalController {
     LocalController::new(resolved, Some(namespace))
 }
 
+fn validate_backend(raw: Option<&str>) -> Result<Option<String>, ControlError> {
+    match raw {
+        None => Ok(None),
+        Some("tmux") => Ok(Some("tmux".to_string())),
+        Some("acp") => Ok(Some("acp".to_string())),
+        Some(other) => Err(ControlError::usage(format!(
+            "Unknown --backend value {other:?}; expected 'tmux' or 'acp'."
+        ))),
+    }
+}
+
 fn build_controller_with_policy(
     root: Option<&str>,
     namespace: &str,
     auto_approve: bool,
+    backend_override: Option<String>,
 ) -> LocalController {
     let mut ctrl = build_controller(root, namespace);
     ctrl.auto_approve = auto_approve;
+    ctrl.backend_override = backend_override;
     ctrl
 }
 
@@ -664,7 +697,9 @@ fn cmd_session_create(
     mcp_servers_file: Option<&str>,
     actor: &str,
     auto_approve: bool,
+    backend: Option<&str>,
 ) -> Result<Value, ControlError> {
+    let resolved_backend = validate_backend(backend)?;
     let resolved_actor = validate_key(actor, "--actor")?;
     let resolved_cwd = validate_cwd(cwd)?;
     guard_create_directory(&resolved_cwd)?;
@@ -676,6 +711,21 @@ fn cmd_session_create(
     };
 
     if dry_run {
+        if resolved_backend.as_deref() == Some("acp") {
+            let rt = runtime.ok_or_else(|| {
+                ControlError::usage("--backend acp requires an explicit --runtime.")
+            })?;
+            let argv = seshctl_core::acp_command_for_runtime(rt)?;
+            return Ok(json!({
+                "dry_run": true,
+                "status": "planned",
+                "backend": "acp",
+                "session": {"id": null, "runtime": rt, "cwd": resolved_cwd, "model": model, "backend": "acp"},
+                "launch": {"argv": argv, "cwd": resolved_cwd},
+                "target": {"runtime": rt, "cwd": resolved_cwd},
+                "next_commands": [],
+            }));
+        }
         if let Some(rt) = runtime {
             let plan = build_create_plan(
                 rt,
@@ -725,7 +775,7 @@ fn cmd_session_create(
         }));
     }
 
-    let ctrl = build_controller_with_policy(root, namespace, auto_approve);
+    let ctrl = build_controller_with_policy(root, namespace, auto_approve, resolved_backend);
     if let Some(rt) = runtime {
         let handle = ctrl.create(rt, &resolved_cwd, model, &servers, &resolved_actor)?;
         let mut data = json!({
@@ -785,7 +835,10 @@ fn cmd_session_resume(
     mcp_servers_file: Option<&str>,
     actor: &str,
     auto_approve: bool,
+    backend: Option<&str>,
+    runtime: Option<&str>,
 ) -> Result<Value, ControlError> {
+    let resolved_backend = validate_backend(backend)?;
     let resolved_actor = validate_key(actor, "--actor")?;
     let sid = validate_key(session_id, "--session-id")?;
     let servers = resolve_mcp_servers(mcp_servers, mcp_servers_file)?;
@@ -793,12 +846,30 @@ fn cmd_session_resume(
         return Ok(json!({
             "dry_run": true,
             "status": "planned",
-            "session": {"id": sid, "cwd": cwd},
+            "session": {"id": sid, "cwd": cwd, "backend": resolved_backend},
             "next_commands": [],
         }));
     }
-    let ctrl = build_controller_with_policy(root, namespace, auto_approve);
-    let handle = ctrl.resume(&sid, cwd, &servers, &resolved_actor)?;
+    let ctrl =
+        build_controller_with_policy(root, namespace, auto_approve, resolved_backend.clone());
+    let handle = match ctrl.resume(&sid, cwd, &servers, &resolved_actor) {
+        Ok(h) => h,
+        Err(err)
+            if err.code == "not_found"
+                && resolved_backend.as_deref() == Some("acp")
+                && runtime.is_some() =>
+        {
+            let rt = runtime.unwrap();
+            let raw_cwd = cwd.ok_or_else(|| {
+                ControlError::usage(
+                    "Importing an existing native session via --backend acp requires --cwd.",
+                )
+            })?;
+            let resolved_cwd = validate_cwd(raw_cwd)?;
+            ctrl.import_acp_session(rt, &sid, &resolved_cwd, &servers, &resolved_actor)?
+        }
+        Err(err) => return Err(err),
+    };
     Ok(json!({
         "dry_run": false,
         "status": "resumed",
@@ -865,6 +936,7 @@ fn cmd_run_submit(
     on_busy: &str,
     dry_run: bool,
     actor: &str,
+    auto_approve: bool,
 ) -> Result<Value, ControlError> {
     let resolved_actor = validate_key(actor, "--actor")?;
     let sid = validate_key(session_id, "--session-id")?;
@@ -892,7 +964,7 @@ fn cmd_run_submit(
             "next_commands": [],
         }));
     }
-    let ctrl = build_controller(root, namespace);
+    let ctrl = build_controller_with_policy(root, namespace, auto_approve, None);
     let run_id = ctrl.start_turn(&sid, &blocks, &req_id, on_busy, &resolved_actor)?;
     Ok(json!({
         "dry_run": false,
@@ -1196,6 +1268,7 @@ fn run() -> i32 {
                 mcp_servers_file,
                 actor,
                 auto_approve,
+                backend,
             } => match cmd_session_create(
                 root.as_deref(),
                 &namespace,
@@ -1209,6 +1282,7 @@ fn run() -> i32 {
                 mcp_servers_file.as_deref(),
                 &actor,
                 auto_approve,
+                backend.as_deref(),
             ) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
@@ -1224,6 +1298,8 @@ fn run() -> i32 {
                 mcp_servers_file,
                 actor,
                 auto_approve,
+                backend,
+                runtime,
             } => match cmd_session_resume(
                 root.as_deref(),
                 &namespace,
@@ -1234,6 +1310,8 @@ fn run() -> i32 {
                 mcp_servers_file.as_deref(),
                 &actor,
                 auto_approve,
+                backend.as_deref(),
+                runtime.as_deref(),
             ) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
@@ -1276,6 +1354,7 @@ fn run() -> i32 {
                 on_busy,
                 dry_run,
                 actor,
+                auto_approve,
             } => match cmd_run_submit(
                 root.as_deref(),
                 &namespace,
@@ -1286,6 +1365,7 @@ fn run() -> i32 {
                 &on_busy,
                 dry_run,
                 &actor,
+                auto_approve,
             ) {
                 Ok(data) => emit_ok(data, json),
                 Err(err) => emit_error(&err),
@@ -1396,6 +1476,21 @@ fn run() -> i32 {
                 return err.cli_exit_code();
             }
             0
+        }
+        Commands::AcpWorker {
+            root,
+            namespace,
+            run_id,
+            actor,
+        } => {
+            let ctrl = build_controller(root.as_deref(), &namespace);
+            match ctrl.execute_acp_run(&run_id, &actor) {
+                Ok(()) => 0,
+                Err(err) => {
+                    let _ = writeln!(io::stderr(), "acp-worker: {}", err.message);
+                    err.cli_exit_code()
+                }
+            }
         }
     }
 }

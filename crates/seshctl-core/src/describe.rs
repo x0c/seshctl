@@ -162,6 +162,16 @@ fn arg_auto_approve() -> ParamSpec {
     )
 }
 
+fn arg_backend() -> ParamSpec {
+    param(
+        "--backend",
+        false,
+        Some(&["tmux", "acp"]),
+        Value::Null,
+        "Optional execution backend ('tmux' default, or opt-in 'acp' for supported runtimes).",
+    )
+}
+
 pub fn command_catalog() -> Vec<CommandSpec> {
     vec![
         CommandSpec {
@@ -251,6 +261,7 @@ pub fn command_catalog() -> Vec<CommandSpec> {
                 arg_mcp_file(),
                 arg_actor(),
                 arg_auto_approve(),
+                arg_backend(),
             ],
             examples: vec![
                 "session create --runtime pi --cwd /tmp/proj".into(),
@@ -278,6 +289,14 @@ pub fn command_catalog() -> Vec<CommandSpec> {
                 arg_mcp_file(),
                 arg_actor(),
                 arg_auto_approve(),
+                arg_backend(),
+                param(
+                    "--runtime",
+                    false,
+                    None,
+                    Value::Null,
+                    "Runtime id when importing an existing native session via --backend acp.",
+                ),
             ],
             examples: vec!["session resume --session-id ses_abc".into()],
         },
@@ -340,6 +359,7 @@ pub fn command_catalog() -> Vec<CommandSpec> {
                 ),
                 arg_dry_run(),
                 arg_actor(),
+                arg_auto_approve(),
             ],
             examples: vec![
                 "run submit --session-id ses_abc --prompt 'fix the login retry'".into(),

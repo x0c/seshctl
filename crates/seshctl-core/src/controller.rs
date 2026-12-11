@@ -7,6 +7,7 @@
 //! - Composes `RunStore`, `TmuxBackend`, `HistoryObserver`, and `supervisor`.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -15,6 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
+use crate::acp_client::{
+    acp_command_for_runtime, is_acp_pane, supports_inbound_acp, AcpClientProcess, ACP_PANE_PREFIX,
+};
 use crate::correlation::{own_message, project_event, wire_prompt, DEFAULT_NAMESPACE as CORR_NS};
 use crate::errors::ControlError;
 use crate::history::{same_native_path, verify_resume_source, HistoryObserver};
@@ -32,6 +36,26 @@ use crate::terminal::{PaneInputLockGuard, ServerBinding, TmuxBackend};
 const SESSIONS_DB_DEFAULT: &str = "sessions.sqlite3";
 const LIST_PAGE_SIZE: usize = 50;
 const DEFAULT_QUEUE_TIMEOUT_SECS: f64 = 300.0;
+const ACP_CONTROL_TIMEOUT_SECS: u64 = 30;
+const ACP_PROMPT_TIMEOUT_SECS: u64 = 3600;
+
+fn pid_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
+    }
+}
 
 const SESSIONS_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS sessions(
@@ -98,6 +122,11 @@ impl SessionRow {
             cwd: self.cwd.clone(),
             native_id: self.native_id.clone(),
             instance_id: self.instance_id.clone(),
+            backend: if is_acp_pane(self.pane.as_deref()) {
+                "acp".to_string()
+            } else {
+                "tmux".to_string()
+            },
         }
     }
 }
@@ -414,6 +443,12 @@ pub struct LocalController {
     pub marker_namespace: String,
     pub auto_approve: bool,
     pub binding: Option<ServerBinding>,
+    /// Optional explicit backend override (`"tmux"` or `"acp"`).
+    /// `None` defaults to `"tmux"` on create and inherits the stored backend on resume.
+    pub backend_override: Option<String>,
+    /// When true, ACP turns run on an in-process background thread instead of spawning
+    /// a detached `seshctl _acp-worker` subprocess (useful for unit tests).
+    pub acp_in_process: bool,
 }
 
 impl LocalController {
@@ -428,6 +463,8 @@ impl LocalController {
             marker_namespace: CORR_NS.to_string(),
             auto_approve: false,
             binding: None,
+            backend_override: None,
+            acp_in_process: false,
         }
     }
 
@@ -608,6 +645,45 @@ impl LocalController {
         text: &str,
         actor: &str,
     ) -> Result<(), ControlError> {
+        if is_acp_pane(row.pane.as_deref()) {
+            if self.acp_in_process {
+                let ctrl = self.clone();
+                let rid = run_id.to_string();
+                let act = actor.to_string();
+                thread::spawn(move || {
+                    let _ = ctrl.execute_acp_run(&rid, &act);
+                });
+                return Ok(());
+            }
+            let exe = std::env::current_exe().map_err(|e| {
+                ControlError::unavailable(format!(
+                    "Cannot locate seshctl binary for ACP worker: {e}"
+                ))
+            })?;
+            let child = Command::new(exe)
+                .args([
+                    "_acp-worker",
+                    "--root",
+                    &self.root.to_string_lossy(),
+                    "--namespace",
+                    &self.namespace,
+                    "--run-id",
+                    run_id,
+                    "--actor",
+                    actor,
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| {
+                    ControlError::unavailable(format!("Cannot spawn ACP run worker: {e}"))
+                })?;
+            let mut changes = Map::new();
+            changes.insert("worker_pid".into(), json!(child.id()));
+            let _ = store.update(run_id, &changes, Some(actor), None, false, None);
+            return Ok(());
+        }
         let Some(ref pane) = row.pane else {
             return Ok(());
         };
@@ -699,6 +775,29 @@ impl LocalController {
         if is_settled(record.get("execution").and_then(Value::as_str)) {
             return Ok(record);
         }
+        if is_acp_pane(record.get("host").and_then(Value::as_str)) {
+            if record.get("execution").and_then(Value::as_str) == Some("running") {
+                if let Some(pid) = record.get("worker_pid").and_then(Value::as_u64) {
+                    if !pid_alive(pid as u32) {
+                        let latest = store.get(run_id, false)?;
+                        if !is_settled(latest.get("execution").and_then(Value::as_str)) {
+                            let mut changes = Map::new();
+                            changes.insert("execution".into(), Value::String("unknown".into()));
+                            changes.insert(
+                                "error".into(),
+                                json!({
+                                    "code": "acp_worker_exited",
+                                    "message": "ACP worker process exited before settling the run."
+                                }),
+                            );
+                            let _ = store.update(run_id, &changes, None, None, false, None);
+                        }
+                        return store.get(run_id, false);
+                    }
+                }
+            }
+            return Ok(record);
+        }
         if let Some(session_id) = record.get("session_ref").and_then(Value::as_str) {
             if record.get("execution").and_then(Value::as_str) == Some("queued") {
                 let actor = record
@@ -742,6 +841,193 @@ impl LocalController {
         }
         Ok(record)
     }
+    /// Verify an existing native runtime session via inbound ACP and register it
+    /// in the local control store without creating a replacement session.
+    pub fn import_acp_session(
+        &self,
+        runtime: &str,
+        native_id: &str,
+        cwd: &str,
+        mcp_servers: &[Value],
+        actor: &str,
+    ) -> Result<SessionHandle, ControlError> {
+        let argv = acp_command_for_runtime(runtime)?;
+        let mut proc = AcpClientProcess::spawn(&argv, cwd)?;
+        let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
+        proc.session_resume_exact(
+            native_id,
+            cwd,
+            mcp_servers,
+            &init_res,
+            Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS),
+        )?;
+        let now = now_unix_f64();
+        let session_id = format!("ses_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let row = SessionRow {
+            id: session_id.clone(),
+            runtime: runtime.to_string(),
+            cwd: cwd.to_string(),
+            native_id: Some(native_id.to_string()),
+            instance_id: Some(session_id),
+            pane: Some(format!("{ACP_PANE_PREFIX}{runtime}")),
+            title: None,
+            history_path: None,
+            identity_evidence: Some("acp_exact".into()),
+            status: "hosted".into(),
+            actor: actor.to_string(),
+            created_at: now,
+            updated_at: now,
+        };
+        let saved = self.sessions().put(row, actor, "session.resume")?;
+        Ok(saved.to_handle())
+    }
+
+    /// Execute one queued/dispatched ACP run to settlement (invoked by the
+    /// detached `_acp-worker` subprocess or in-process test thread).
+    pub fn execute_acp_run(&self, run_id: &str, actor: &str) -> Result<(), ControlError> {
+        let store = self.run_store()?;
+        let record = store.get(run_id, true)?;
+        if is_settled(record.get("execution").and_then(Value::as_str)) {
+            return Ok(());
+        }
+        let session_id = record
+            .get("session_ref")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ControlError::not_found("ACP run record is missing session_ref."))?
+            .to_string();
+        let row = self.sessions().get(&session_id)?;
+        let native_id = row.native_id.clone().ok_or_else(|| {
+            ControlError::conflict("ACP session record is missing its verified native_id.")
+        })?;
+        let auto_approve = record
+            .get("spec")
+            .and_then(|s| s.get("auto_approve"))
+            .and_then(Value::as_bool)
+            .unwrap_or(self.auto_approve);
+        let raw_blocks = record
+            .get("spec")
+            .and_then(|s| s.get("blocks"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut running_changes = Map::new();
+        running_changes.insert("delivery".into(), Value::String("submitted".into()));
+        running_changes.insert("execution".into(), Value::String("running".into()));
+        running_changes.insert("worker_pid".into(), json!(std::process::id()));
+        let _ = store.update(run_id, &running_changes, Some(actor), None, false, None);
+
+        let outcome: Result<crate::acp_client::AcpPromptOutcome, ControlError> = (|| {
+            let argv = acp_command_for_runtime(&row.runtime)?;
+            let mut proc = AcpClientProcess::spawn(&argv, &row.cwd)?;
+            let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
+            proc.session_resume_exact(
+                &native_id,
+                &row.cwd,
+                &[],
+                &init_res,
+                Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS),
+            )?;
+            let mut chunk_seq: u64 = 0;
+            proc.session_prompt(
+                &native_id,
+                &raw_blocks,
+                auto_approve,
+                |chunk| {
+                    chunk_seq += 1;
+                    let mut body = Map::new();
+                    body.insert("text".into(), Value::String(chunk.to_string()));
+                    body.insert("evidence".into(), Value::String("acp_stream".into()));
+                    let _ = store.record_event(
+                        run_id,
+                        "assistant_delta",
+                        &format!("acp-chunk-{chunk_seq}"),
+                        body,
+                    );
+                },
+                || {
+                    store
+                        .get(run_id, false)
+                        .ok()
+                        .and_then(|r| r.get("cancel_requested").and_then(Value::as_bool))
+                        .unwrap_or(false)
+                },
+                Duration::from_secs(ACP_PROMPT_TIMEOUT_SECS),
+            )
+        })();
+
+        let mut final_changes = Map::new();
+        match outcome {
+            Ok(done) => {
+                let exec_state = if done.cancelled {
+                    "interrupted"
+                } else {
+                    "completed"
+                };
+                final_changes.insert("execution".into(), Value::String(exec_state.into()));
+                final_changes.insert("stop_reason".into(), Value::String(done.stop_reason));
+                final_changes.insert(
+                    "result".into(),
+                    json!({
+                        "final_response": done.final_response,
+                        "outcome_evidence": "acp_prompt_response",
+                    }),
+                );
+            }
+            Err(err) => {
+                final_changes.insert("execution".into(), Value::String("failed".into()));
+                final_changes.insert(
+                    "error".into(),
+                    json!({"code": err.code, "message": err.message}),
+                );
+            }
+        }
+        let _ = store.update(run_id, &final_changes, Some(actor), None, false, None);
+        let _ = self.dispatch_next_queued_run(&session_id, actor);
+        Ok(())
+    }
+
+    fn create_acp_session(
+        &self,
+        runtime: &str,
+        cwd: &str,
+        mcp_servers: &[Value],
+        actor: &str,
+    ) -> Result<SessionHandle, ControlError> {
+        if !supports_inbound_acp(runtime) {
+            return Err(ControlError::unsupported(format!(
+                "Inbound ACP backend pilot is currently enabled only for 'opencode', not {runtime:?}."
+            ))
+            .with_hint("Use --backend tmux (the default) for other runtimes."));
+        }
+        let argv = acp_command_for_runtime(runtime)?;
+        let mut proc = AcpClientProcess::spawn(&argv, cwd)?;
+        let _init = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
+        let native_id = proc.session_new(
+            cwd,
+            mcp_servers,
+            Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS),
+        )?;
+        let now = now_unix_f64();
+        let session_id = format!("ses_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let row = SessionRow {
+            id: session_id.clone(),
+            runtime: runtime.to_string(),
+            cwd: cwd.to_string(),
+            native_id: Some(native_id),
+            instance_id: Some(session_id),
+            pane: Some(format!("{ACP_PANE_PREFIX}{runtime}")),
+            title: None,
+            history_path: None,
+            identity_evidence: Some("acp_exact".into()),
+            status: "hosted".into(),
+            actor: actor.to_string(),
+            created_at: now,
+            updated_at: now,
+        };
+        let saved = self.sessions().put(row, actor, "session.create")?;
+        Ok(saved.to_handle())
+    }
 }
 
 impl SessionController for LocalController {
@@ -760,6 +1046,9 @@ impl SessionController for LocalController {
         mcp_servers: &[Value],
         actor: &str,
     ) -> Result<SessionHandle, ControlError> {
+        if self.backend_override.as_deref() == Some("acp") {
+            return self.create_acp_session(runtime, cwd, mcp_servers, actor);
+        }
         let plan = build_create_plan(
             runtime,
             Some(cwd),
@@ -817,6 +1106,39 @@ impl SessionController for LocalController {
                     row.cwd
                 )));
             }
+        }
+        let stored_acp = is_acp_pane(row.pane.as_deref());
+        if let Some(ref requested_backend) = self.backend_override {
+            let wants_acp = requested_backend == "acp";
+            if wants_acp != stored_acp {
+                return Err(ControlError::conflict(format!(
+                    "Session {} belongs to the '{}' backend and cannot be switched to '{}'.",
+                    row.id,
+                    if stored_acp { "acp" } else { "tmux" },
+                    requested_backend
+                )));
+            }
+        }
+        if stored_acp {
+            let native_id = row.native_id.as_deref().ok_or_else(|| {
+                ControlError::not_found(format!(
+                    "ACP session {} has no recorded native_id.",
+                    row.id
+                ))
+            })?;
+            let argv = acp_command_for_runtime(&row.runtime)?;
+            let mut proc = AcpClientProcess::spawn(&argv, &row.cwd)?;
+            let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
+            proc.session_resume_exact(
+                native_id,
+                &row.cwd,
+                mcp_servers,
+                &init_res,
+                Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS),
+            )?;
+            row.status = "hosted".into();
+            let saved = self.sessions().put(row, actor, "session.resume")?;
+            return Ok(saved.to_handle());
         }
         let backend = self.backend();
         if let Some(ref pane) = row.pane {
@@ -901,6 +1223,8 @@ impl SessionController for LocalController {
             "runtime": row.runtime,
             "blocks": blocks,
             "on_busy": on_busy,
+            "backend": if is_acp_pane(row.pane.as_deref()) { "acp" } else { "tmux" },
+            "auto_approve": self.auto_approve,
         });
         let mut initial = Map::new();
         initial.insert("session_ref".into(), Value::String(session_id.to_string()));
@@ -964,6 +1288,12 @@ impl SessionController for LocalController {
         if is_settled(updated.get("execution").and_then(Value::as_str)) {
             return Ok(());
         }
+        if is_acp_pane(record.get("host").and_then(Value::as_str)) {
+            let mut changes = Map::new();
+            changes.insert("cancel_requested".into(), Value::Bool(true));
+            let _ = store.update(run_id, &changes, Some(actor), None, false, None);
+            return Ok(());
+        }
         if let Some(session_id) = record.get("session_ref").and_then(Value::as_str) {
             if let Ok(row) = self.sessions().get(session_id) {
                 if let Some(ref pane) = row.pane {
@@ -997,9 +1327,11 @@ impl SessionController for LocalController {
             }
         }
         if let Some(ref pane) = row.pane {
-            let backend = self.backend();
-            if backend.live_owned(pane) {
-                let _ = backend.close(pane);
+            if !is_acp_pane(Some(pane)) {
+                let backend = self.backend();
+                if backend.live_owned(pane) {
+                    let _ = backend.close(pane);
+                }
             }
         }
         row.status = "closed".into();

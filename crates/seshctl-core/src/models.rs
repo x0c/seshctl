@@ -14,6 +14,10 @@ pub const LEGACY_RESOURCE_BLOCK: &str = "resource";
 
 const EMBEDDED_RESOURCE_KEYS: &[&str] = &["data", "content", "bytes", "text"];
 
+fn default_backend() -> String {
+    "tmux".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionHandle {
     pub id: String,
@@ -23,6 +27,8 @@ pub struct SessionHandle {
     pub native_id: Option<String>,
     #[serde(default)]
     pub instance_id: Option<String>,
+    #[serde(default = "default_backend")]
+    pub backend: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
