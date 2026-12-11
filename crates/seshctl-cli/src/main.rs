@@ -636,6 +636,7 @@ fn cmd_doctor(root: Option<&str>, namespace: &str) -> Value {
         },
         "engine": "available",
         "runtimes": describe_runtimes(),
+        "inbound_acp": seshctl_core::acp_runtime_specs(),
         "root": {
             "path": resolved_root.to_string_lossy(),
             "exists": exists,
@@ -716,6 +717,7 @@ fn cmd_session_create(
                 ControlError::usage("--backend acp requires an explicit --runtime.")
             })?;
             let argv = seshctl_core::acp_command_for_runtime(rt)?;
+            seshctl_core::validate_acp_mcp_support(rt, &servers)?;
             return Ok(json!({
                 "dry_run": true,
                 "status": "planned",

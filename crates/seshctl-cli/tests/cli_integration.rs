@@ -699,23 +699,25 @@ for raw in sys.stdin:
     let root_str = root.to_str().unwrap();
     let proj_str = proj.to_str().unwrap();
 
-    // 1. Non-opencode runtime must be rejected honestly in Phase 1 pilot.
-    let (code, stdout, _) = run_acp(&[
-        "session",
-        "create",
-        "--root",
-        root_str,
-        "--backend",
-        "acp",
-        "--runtime",
-        "claude",
-        "--cwd",
-        proj_str,
-        "--json",
-    ]);
-    assert_ne!(code, 0);
-    let env: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(env["error"]["code"], "unsupported");
+    // 1. Login-gated runtimes (cursor, antigravity) remain honestly unsupported until verified.
+    for gated in ["cursor", "antigravity"] {
+        let (code, stdout, _) = run_acp(&[
+            "session",
+            "create",
+            "--root",
+            root_str,
+            "--backend",
+            "acp",
+            "--runtime",
+            gated,
+            "--cwd",
+            proj_str,
+            "--json",
+        ]);
+        assert_ne!(code, 0, "{gated} should be gated");
+        let env: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(env["error"]["code"], "unsupported");
+    }
 
     // 2. Create OpenCode ACP session.
     let (code, stdout, stderr) = run_acp(&[
@@ -966,6 +968,188 @@ for raw in sys.stdin:
         wc["data"]["run"]["final_response"].as_str().unwrap_or(""),
         "LATE_AFTER_CANCEL"
     );
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(unix)]
+#[test]
+fn inbound_acp_wave2a_codex_claude_pi_capabilities_and_banner_filtering() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = temp_dir("acp_wave2a");
+    let proj = root.join("proj");
+    std::fs::create_dir_all(&proj).expect("proj dir");
+    let script = root.join("fake_wave2a_acp.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import json, os, sys
+
+rt = os.environ.get("FAKE_RT", "codex")
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    mid = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": 1,
+            "agentCapabilities": {"sessionCapabilities": {"resume": {}}},
+        }})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": f"ses_{rt}_1"}})
+    elif method == "session/resume":
+        if rt == "pi":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "pi must use session/load, not session/resume"}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": params.get("sessionId")}})
+    elif method == "session/load":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": params.get("sessionId")}})
+    elif method == "session/prompt":
+        sid = params.get("sessionId")
+        if rt == "codex":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Model metadata for lab-model not found; using fallback defaults."}},
+            }})
+        elif rt == "pi":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "pi v1.9.1"}},
+            }})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": sid,
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"CLEAN_{rt.upper()}"}},
+        }})
+        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+"#,
+    )
+    .expect("write wave2a script");
+    let mut perms = std::fs::metadata(&script).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script, perms).unwrap();
+
+    let root_str = root.to_str().unwrap();
+    let proj_str = proj.to_str().unwrap();
+
+    // 1. doctor reports all 6 runtimes in inbound_acp with honest capability flags.
+    let (code, stdout, _) = run_cli(&["doctor", "--root", root_str, "--json"]);
+    assert_eq!(code, 0);
+    let doc_env: Value = serde_json::from_str(&stdout).unwrap();
+    let acp_list = doc_env["data"]["inbound_acp"].as_array().unwrap();
+    assert_eq!(acp_list.len(), 6);
+    let pi_spec = acp_list.iter().find(|x| x["runtime"] == "pi").unwrap();
+    assert_eq!(pi_spec["enabled"], true);
+    assert_eq!(pi_spec["supports_silent_resume"], false);
+    assert_eq!(pi_spec["supports_load"], true);
+    assert_eq!(pi_spec["supports_stdio_mcp"], false);
+
+    // 2. Pi refuses per-session stdio MCP on --backend acp.
+    let (code, stdout, _) = run_cli(&[
+        "session",
+        "create",
+        "--root",
+        root_str,
+        "--backend",
+        "acp",
+        "--runtime",
+        "pi",
+        "--cwd",
+        proj_str,
+        "--mcp-servers",
+        r#"[{"name":"m1","command":"/bin/echo"}]"#,
+        "--dry-run",
+        "--json",
+    ]);
+    assert_ne!(code, 0);
+    let env: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(env["error"]["code"], "unsupported");
+
+    // 3. Codex, Claude, and Pi each complete cleanly with diagnostic/banner chunks filtered.
+    for (rt, env_key) in [
+        ("codex", "SESHCTL_ACP_CMD_CODEX"),
+        ("claude", "SESHCTL_ACP_CMD_CLAUDE"),
+        ("pi", "SESHCTL_ACP_CMD_PI"),
+    ] {
+        let run_rt = |args: &[&str]| -> Value {
+            let out = Command::new(bin())
+                .args(args)
+                .env(env_key, script.to_str().unwrap())
+                .env("FAKE_RT", rt)
+                .output()
+                .expect("spawn seshctl");
+            let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "{rt} failed for {:?}: {stdout}",
+                args
+            );
+            serde_json::from_str(&stdout).unwrap()
+        };
+
+        let created = run_rt(&[
+            "session",
+            "create",
+            "--root",
+            root_str,
+            "--backend",
+            "acp",
+            "--runtime",
+            rt,
+            "--cwd",
+            proj_str,
+            "--json",
+        ]);
+        let sid = created["data"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(created["data"]["session"]["backend"], "acp");
+
+        let submitted = run_rt(&[
+            "run",
+            "submit",
+            "--root",
+            root_str,
+            "--session-id",
+            &sid,
+            "--prompt",
+            "hello",
+            "--request-id",
+            &format!("req-w2a-{rt}"),
+            "--json",
+        ]);
+        let rid = submitted["data"]["run"]["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let waited = run_rt(&[
+            "run",
+            "wait",
+            "--root",
+            root_str,
+            "--run-id",
+            &rid,
+            "--timeout",
+            "10",
+            "--json",
+        ]);
+        assert_eq!(waited["data"]["run"]["state"], "completed");
+        assert_eq!(
+            waited["data"]["run"]["final_response"],
+            format!("CLEAN_{}", rt.to_ascii_uppercase())
+        );
+    }
 
     let _ = std::fs::remove_dir_all(root);
 }

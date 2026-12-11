@@ -177,11 +177,20 @@ backend, inbound ACP client support is planned in stages:
    a deterministic fake ACP server and real OpenCode 2.5.1 with loopback
    inference (native seed → exact import → cross-process old-context recall →
    missing-ID fail-closed → cancel).
-3. **Expansion (remaining runtimes):** Roll out Codex (`codex-acp`), Claude Code
-   (`claude-acp`) and Pi (`pi-acp`, `load`-only with honest `resume: false` /
-   `stdio_mcp: unsupported` flags and startup banner filtering) next. Gate
-   Cursor and Antigravity (`agy acp`) on isolated authenticated verification of
-   login scope and native-to-ACP continuity before enabling.
+3. **Expansion (Wave 2a completed 2026-12-11; Wave 2b gated):**
+   - *Wave 2a (enabled):* `seshctl_core::acp_client` now exposes an explicit
+     per-runtime `AcpRuntimeSpec` table (also reported by `seshctl doctor --json`
+     under `inbound_acp`) enabling `--backend acp` for **OpenCode**
+     (`opencode acp`), **Codex** (`codex-acp`, filtering adapter model-metadata
+     warning chunks), **Claude Code** (`claude-agent-acp`), and **Pi**
+     (`pi-acp`, `session/load`-only with `supports_silent_resume: false`,
+     `supports_stdio_mcp: false` refusing per-session MCP configs, and startup
+     version banner filtering). Each supports an explicit
+     `SESHCTL_ACP_CMD_<RUNTIME>` override.
+   - *Wave 2b (gated):* **Cursor** (`agent acp`) and **Antigravity** (`agy acp`)
+     remain honestly marked `enabled: false` (`unsupported`) until isolated
+     authenticated verification confirms login scope and native-to-ACP
+     continuity; the hosted terminal backend remains their active path.
 
 ## Host-supplied server binding (`terminal.ServerBinding`)
 

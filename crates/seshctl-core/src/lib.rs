@@ -19,8 +19,9 @@ pub mod supervisor;
 pub mod terminal;
 
 pub use acp_client::{
-    acp_command_for_runtime, is_acp_pane, supports_inbound_acp, AcpClientProcess, AcpPromptOutcome,
-    ACP_PANE_PREFIX,
+    acp_command_for_runtime, acp_runtime_spec, acp_runtime_specs, is_acp_pane,
+    is_adapter_diagnostic_chunk, supports_inbound_acp, validate_acp_mcp_support, AcpClientProcess,
+    AcpPromptOutcome, AcpRuntimeSpec, ACP_PANE_PREFIX,
 };
 pub use besteffort::{
     create_session_best_effort, BestEffortAttempt, BestEffortOptions, BestEffortResult,

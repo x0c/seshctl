@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::errors::ControlError;
@@ -18,14 +19,113 @@ use crate::VERSION;
 
 pub const ACP_PANE_PREFIX: &str = "acp:";
 
+/// Honest per-runtime capability descriptor for the opt-in inbound ACP client backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AcpRuntimeSpec {
+    pub runtime: &'static str,
+    pub enabled: bool,
+    pub default_command: &'static [&'static str],
+    pub supports_silent_resume: bool,
+    pub supports_load: bool,
+    pub supports_stdio_mcp: bool,
+    pub notes: &'static str,
+}
+
+const ACP_RUNTIME_SPECS: &[AcpRuntimeSpec] = &[
+    AcpRuntimeSpec {
+        runtime: "opencode",
+        enabled: true,
+        default_command: &["opencode", "acp"],
+        supports_silent_resume: true,
+        supports_load: true,
+        supports_stdio_mcp: true,
+        notes: "Native OpenCode ACP entrypoint; verified with loopback inference.",
+    },
+    AcpRuntimeSpec {
+        runtime: "codex",
+        enabled: true,
+        default_command: &["codex-acp"],
+        supports_silent_resume: true,
+        supports_load: true,
+        supports_stdio_mcp: true,
+        notes: "Uses codex-acp adapter; filters adapter model-metadata warning chunks.",
+    },
+    AcpRuntimeSpec {
+        runtime: "claude",
+        enabled: true,
+        default_command: &["claude-agent-acp"],
+        supports_silent_resume: true,
+        supports_load: true,
+        supports_stdio_mcp: true,
+        notes: "Uses claude-agent-acp adapter; supports approval round-trips.",
+    },
+    AcpRuntimeSpec {
+        runtime: "pi",
+        enabled: true,
+        default_command: &["pi-acp"],
+        supports_silent_resume: false,
+        supports_load: true,
+        supports_stdio_mcp: false,
+        notes: "Uses pi-acp adapter; resumes via session/load only, refuses per-session stdio MCP, and filters startup version banners.",
+    },
+    AcpRuntimeSpec {
+        runtime: "cursor",
+        enabled: false,
+        default_command: &["agent", "acp"],
+        supports_silent_resume: false,
+        supports_load: false,
+        supports_stdio_mcp: false,
+        notes: "Gated on isolated authenticated verification of login scope and native-to-ACP continuity.",
+    },
+    AcpRuntimeSpec {
+        runtime: "antigravity",
+        enabled: false,
+        default_command: &["agy", "acp"],
+        supports_silent_resume: false,
+        supports_load: false,
+        supports_stdio_mcp: false,
+        notes: "Gated on isolated authenticated verification of login scope and native-to-ACP continuity.",
+    },
+];
+
+/// Return the static inbound ACP capability table across all active runtimes.
+pub fn acp_runtime_specs() -> &'static [AcpRuntimeSpec] {
+    ACP_RUNTIME_SPECS
+}
+
+/// Look up the inbound ACP capability descriptor for `runtime`.
+pub fn acp_runtime_spec(runtime: &str) -> Option<&'static AcpRuntimeSpec> {
+    ACP_RUNTIME_SPECS.iter().find(|s| s.runtime == runtime)
+}
+
 /// Returns true when a stored session `pane` marker belongs to the inbound ACP backend.
 pub fn is_acp_pane(pane: Option<&str>) -> bool {
     pane.is_some_and(|p| p.starts_with(ACP_PANE_PREFIX))
 }
 
-/// Phase 1 pilot: only `opencode` is enabled for the opt-in inbound ACP client backend.
+/// Returns true when `runtime` is enabled for the opt-in inbound ACP client backend.
 pub fn supports_inbound_acp(runtime: &str) -> bool {
-    runtime == "opencode"
+    acp_runtime_spec(runtime).is_some_and(|s| s.enabled)
+}
+
+/// Reject per-session stdio MCP servers for runtimes whose ACP adapter does not
+/// actually launch configured servers (e.g., `pi-acp`).
+pub fn validate_acp_mcp_support(runtime: &str, mcp_servers: &[Value]) -> Result<(), ControlError> {
+    if mcp_servers.is_empty() {
+        return Ok(());
+    }
+    let Some(spec) = acp_runtime_spec(runtime) else {
+        return Err(ControlError::unsupported(format!(
+            "Inbound ACP backend does not recognize runtime {runtime:?}."
+        )));
+    };
+    if !spec.supports_stdio_mcp {
+        return Err(ControlError::unsupported(format!(
+            "Inbound ACP for {runtime:?} does not support per-session stdio MCP servers."
+        ))
+        .with_hint(spec.notes));
+    }
+    Ok(())
 }
 
 /// Resolve the argv used to launch the upstream ACP stdio server for `runtime`.
@@ -33,11 +133,18 @@ pub fn supports_inbound_acp(runtime: &str) -> bool {
 /// Supports an explicit `SESHCTL_ACP_CMD_<RUNTIME_UPPER>` override (JSON string
 /// array or whitespace-separated argv) for deterministic isolated testing.
 pub fn acp_command_for_runtime(runtime: &str) -> Result<Vec<String>, ControlError> {
-    if !supports_inbound_acp(runtime) {
+    let Some(spec) = acp_runtime_spec(runtime) else {
         return Err(ControlError::unsupported(format!(
-            "Inbound ACP backend pilot is currently enabled only for 'opencode', not {runtime:?}."
+            "Inbound ACP backend does not support runtime {runtime:?}."
         ))
-        .with_hint("Use --backend tmux (the default) for other runtimes."));
+        .with_hint("Use --backend tmux (the default) for unsupported runtimes."));
+    };
+    if !spec.enabled {
+        return Err(ControlError::unsupported(format!(
+            "Inbound ACP backend is not yet enabled for {runtime:?}: {}",
+            spec.notes
+        ))
+        .with_hint("Use --backend tmux (the default) until authenticated verification passes."));
     }
     let env_key = format!("SESHCTL_ACP_CMD_{}", runtime.to_ascii_uppercase());
     if let Ok(raw) = env::var(&env_key) {
@@ -58,7 +165,33 @@ pub fn acp_command_for_runtime(runtime: &str) -> Result<Vec<String>, ControlErro
             }
         }
     }
-    Ok(vec!["opencode".to_string(), "acp".to_string()])
+    Ok(spec
+        .default_command
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect())
+}
+
+/// Detect adapter-injected diagnostic or startup banner chunks that some ACP
+/// bridges emit as `agent_message_chunk` notifications (not real model output).
+pub fn is_adapter_diagnostic_chunk(runtime: &str, text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    match runtime {
+        "codex" => {
+            lower.contains("model metadata for")
+                && (lower.contains("not found") || lower.contains("fallback"))
+        }
+        "pi" => {
+            (lower.starts_with("pi v") || lower.starts_with("pi-acp v"))
+                && !trimmed.contains('\n')
+                && trimmed.len() <= 80
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug)]
@@ -76,6 +209,7 @@ pub struct AcpPromptOutcome {
 
 /// Short-lived synchronous ACP v1 stdio client connection.
 pub struct AcpClientProcess {
+    runtime: String,
     child: Child,
     stdin: ChildStdin,
     rx: Receiver<Incoming>,
@@ -83,7 +217,7 @@ pub struct AcpClientProcess {
 }
 
 impl AcpClientProcess {
-    pub fn spawn(argv: &[String], cwd: &str) -> Result<Self, ControlError> {
+    pub fn spawn(runtime: &str, argv: &[String], cwd: &str) -> Result<Self, ControlError> {
         let Some((program, args)) = argv.split_first() else {
             return Err(ControlError::usage("ACP command argv is empty."));
         };
@@ -132,6 +266,7 @@ impl AcpClientProcess {
         });
 
         Ok(Self {
+            runtime: runtime.to_string(),
             child,
             stdin,
             rx,
@@ -310,16 +445,20 @@ impl AcpClientProcess {
         init_result: &Value,
         timeout: Duration,
     ) -> Result<(), ControlError> {
+        validate_acp_mcp_support(&self.runtime, mcp_servers)?;
         let params = json!({
             "sessionId": session_id,
             "cwd": cwd,
             "mcpServers": mcp_servers,
         });
-        let supports_resume = init_result
-            .get("agentCapabilities")
-            .and_then(|c| c.get("sessionCapabilities"))
-            .and_then(|s| s.get("resume"))
-            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
+        let spec_allows_resume =
+            acp_runtime_spec(&self.runtime).is_none_or(|s| s.supports_silent_resume);
+        let supports_resume = spec_allows_resume
+            && init_result
+                .get("agentCapabilities")
+                .and_then(|c| c.get("sessionCapabilities"))
+                .and_then(|s| s.get("resume"))
+                .is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
 
         if supports_resume {
             match self.call("session/resume", params.clone(), false, timeout)? {
@@ -405,8 +544,10 @@ impl AcpClientProcess {
                     if msg_method == Some("session/update") {
                         if !cancel_sent {
                             if let Some(text) = extract_agent_chunk_text(&msg, session_id) {
-                                collected.push_str(text);
-                                on_chunk(text);
+                                if !is_adapter_diagnostic_chunk(&self.runtime, text) {
+                                    collected.push_str(text);
+                                    on_chunk(text);
+                                }
                             }
                         }
                         continue;

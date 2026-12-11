@@ -17,7 +17,8 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::acp_client::{
-    acp_command_for_runtime, is_acp_pane, supports_inbound_acp, AcpClientProcess, ACP_PANE_PREFIX,
+    acp_command_for_runtime, is_acp_pane, validate_acp_mcp_support, AcpClientProcess,
+    ACP_PANE_PREFIX,
 };
 use crate::correlation::{own_message, project_event, wire_prompt, DEFAULT_NAMESPACE as CORR_NS};
 use crate::errors::ControlError;
@@ -852,7 +853,8 @@ impl LocalController {
         actor: &str,
     ) -> Result<SessionHandle, ControlError> {
         let argv = acp_command_for_runtime(runtime)?;
-        let mut proc = AcpClientProcess::spawn(&argv, cwd)?;
+        validate_acp_mcp_support(runtime, mcp_servers)?;
+        let mut proc = AcpClientProcess::spawn(runtime, &argv, cwd)?;
         let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
         proc.session_resume_exact(
             native_id,
@@ -919,7 +921,7 @@ impl LocalController {
 
         let outcome: Result<crate::acp_client::AcpPromptOutcome, ControlError> = (|| {
             let argv = acp_command_for_runtime(&row.runtime)?;
-            let mut proc = AcpClientProcess::spawn(&argv, &row.cwd)?;
+            let mut proc = AcpClientProcess::spawn(&row.runtime, &argv, &row.cwd)?;
             let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
             proc.session_resume_exact(
                 &native_id,
@@ -994,14 +996,9 @@ impl LocalController {
         mcp_servers: &[Value],
         actor: &str,
     ) -> Result<SessionHandle, ControlError> {
-        if !supports_inbound_acp(runtime) {
-            return Err(ControlError::unsupported(format!(
-                "Inbound ACP backend pilot is currently enabled only for 'opencode', not {runtime:?}."
-            ))
-            .with_hint("Use --backend tmux (the default) for other runtimes."));
-        }
         let argv = acp_command_for_runtime(runtime)?;
-        let mut proc = AcpClientProcess::spawn(&argv, cwd)?;
+        validate_acp_mcp_support(runtime, mcp_servers)?;
+        let mut proc = AcpClientProcess::spawn(runtime, &argv, cwd)?;
         let _init = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
         let native_id = proc.session_new(
             cwd,
@@ -1127,7 +1124,7 @@ impl SessionController for LocalController {
                 ))
             })?;
             let argv = acp_command_for_runtime(&row.runtime)?;
-            let mut proc = AcpClientProcess::spawn(&argv, &row.cwd)?;
+            let mut proc = AcpClientProcess::spawn(&row.runtime, &argv, &row.cwd)?;
             let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
             proc.session_resume_exact(
                 native_id,
