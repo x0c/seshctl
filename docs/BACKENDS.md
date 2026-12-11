@@ -9,14 +9,31 @@ the evidence in the last section. Tests never attach to, stop or mutate
 existing user sessions. Native history interpretation remains owned by
 SeshKit.
 
+## Table of Contents
+
+<!-- toc:begin -->
+- [Supported CLI versions](#supported-cli-versions)
+- [Modules](#modules)
+- [Extracted mechanics and source attribution](#extracted-mechanics-and-source-attribution)
+- [Runtime profiles (from foundation `runtime.py`, verified 2026-10-30)](#runtime-profiles-from-foundation-runtimepy-verified-2026-10-30)
+- [Host-supplied server binding (`terminal.ServerBinding`)](#host-supplied-server-binding-terminalserverbinding)
+- [Host injection hooks](#host-injection-hooks)
+- [SeshKit observation](#seshkit-observation)
+- [Ownership, durability and cancellation](#ownership-durability-and-cancellation)
+- [Tested limits (evidence, not coverage claims)](#tested-limits-evidence-not-coverage-claims)
+  - [Local launch and input re-verification (0.1.1, 2026-11-13)](#local-launch-and-input-re-verification-011-2026-11-13)
+<!-- toc:end -->
+
 ## Supported CLI versions
 
-Compatibility tracks only the latest released CLI of each runtime, verified
-2026-11-13: Claude Code 2.1.303, Codex CLI 0.137.0, OpenCode 1.19.5, Cursor
-agent 2026.09.23-86fc751, and Pi 1.5.2. Older CLI versions are out of scope:
-there is no version sniffing and no legacy branches — flags removed upstream
-(Codex `--no-daemon`, OpenCode `--standalone`) are simply dropped from
-plans.
+Compatibility tracks the latest released CLI; generated plans do not branch by
+version. The 2026-11-13 baseline covered Claude Code 2.1.303, Codex CLI
+0.137.0, OpenCode 1.19.5, Cursor Agent 2026.09.23-86fc751, and Pi 1.5.2.
+The 2026-12-11 synthetic replay passed with OpenCode 2.5.1's default resume argv
+using a dedicated fixture service port, and also passed with `--standalone`.
+With Codex 0.172.0 bundled by `codex-acp` 2.13.0, `--no-daemon` let the
+fixture resume after the macOS sandbox blocked the daemon's setuid `ps`.
+These isolated diagnostics do not change generated launch plans.
 
 ## Modules
 
@@ -103,6 +120,23 @@ footer reads `↑/↓ Navigate · enter Confirm`, caught by `blocked_input_cause
 `agy acp` exists natively on the `agy` CLI, whereas `seshctl acp`
 requires per-session stdio MCP injection and refuses `antigravity` before
 serving.
+
+For an existing OpenCode session, verify the exact old session before using a
+create-capable command. OpenCode 2.5.1 `run --session <id>` created a session
+under a well-formed absent ID and returned success in a disposable workspace.
+Neither the exit status nor the matching ID establishes old context. See
+[OpenCode CLI commands](https://opencode.ai/docs/cli/commands).
+
+Pi 1.9.1 with installed Rust SeshCtl 0.2.1 (2026-12-11; isolated home, tmux
+3.8, loopback inference) exposed two separate regression cases. On first run,
+the Radius intro owned input even with the normal footer visible; Enter opened
+the auth selector although SeshCtl recorded `submitted`. Direct tmux input also
+reproduced it. With only `radiusIntroShown=true` changed in the fixture, the
+same request key returned the same run ID and the local model received exactly
+one prompt. The reply and correlation marker were present in native history,
+but `run wait --timeout 10` timed out and the session record still had
+`native_id: null`. First-run readiness and native binding need separate checks.
+The fixture toggle is not a recommendation to change user settings.
 
 ## Host-supplied server binding (`terminal.ServerBinding`)
 
