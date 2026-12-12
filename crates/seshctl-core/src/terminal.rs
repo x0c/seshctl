@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::errors::ControlError;
-use crate::runtime::composer_region;
+use crate::runtime::{composer_region, steering_submit_key, SUBMIT_KEY_ENTER};
 
 pub const DEFAULT_CALL_TIMEOUT_SECS: f64 = 10.0;
 const INTERRUPT_PRESS_GAP_MS: u64 = 120;
@@ -1022,6 +1022,38 @@ impl TmuxBackend {
         runtime_id: &str,
         submit: bool,
     ) -> Result<(), ControlError> {
+        self.submit_text_verified_with_key(pane, text, runtime_id, submit, SUBMIT_KEY_ENTER)
+    }
+
+    /// [`Self::submit_text_verified`] that steers into a running turn: submits
+    /// (and retries) with [`steering_submit_key`] for `runtime_id`, so a
+    /// mid-turn message joins the current turn instead of a follow-up queue.
+    /// Safe when the runtime is idle.
+    pub fn steer_text_verified(
+        &self,
+        pane: &str,
+        text: &str,
+        runtime_id: &str,
+    ) -> Result<(), ControlError> {
+        self.submit_text_verified_with_key(
+            pane,
+            text,
+            runtime_id,
+            true,
+            steering_submit_key(runtime_id),
+        )
+    }
+
+    /// [`Self::submit_text_verified`] with an explicit tmux submit key, used for
+    /// the initial press and every retry.
+    pub fn submit_text_verified_with_key(
+        &self,
+        pane: &str,
+        text: &str,
+        runtime_id: &str,
+        submit: bool,
+        submit_key: &str,
+    ) -> Result<(), ControlError> {
         let _guard = self.acquire_pane_lock(pane)?;
         let before_region = self.wait_for_ready_composer(
             pane,
@@ -1040,18 +1072,18 @@ impl TmuxBackend {
         }
         let verifiable = self.await_composer_holds(pane, runtime_id, &probe);
         thread::sleep(Duration::from_millis(60));
-        self.send_keys_unlocked(pane, &["Enter"])?;
+        self.send_keys_unlocked(pane, &[submit_key])?;
         if verifiable {
             for attempt in 0..=SUBMIT_RETRIES {
                 if !self.composer_keeps(pane, runtime_id, &probe)? {
                     break;
                 }
                 if attempt == SUBMIT_RETRIES {
-                    return Err(ControlError::uncertain_delivery(
-                        "Submitted text remained in the runtime composer after Enter retries.",
-                    ));
+                    return Err(ControlError::uncertain_delivery(format!(
+                        "Submitted text remained in the runtime composer after {submit_key} retries."
+                    )));
                 }
-                self.send_keys_unlocked(pane, &["Enter"])?;
+                self.send_keys_unlocked(pane, &[submit_key])?;
             }
         }
         if self.liveness(pane) != "alive" {
@@ -1283,6 +1315,139 @@ mod tests {
         assert!(short_probe.tail.is_none());
         assert!(!short_probe.matches(opencode_before));
         assert!(short_probe.matches("┃ [Pasted text #1]"));
+    }
+
+    /// Fake busy Antigravity TUI mirroring agy 1.5.30 in default `queue` mode:
+    /// `Enter` parks the composer text as a follow-up above the composer;
+    /// `Alt+M` (ESC m) sends it into the running turn. Writes the outcome to
+    /// `out_path` as `QUEUED:<text>` or `STEERED:<text>`.
+    fn host_fake_busy_antigravity(backend: &TmuxBackend, out_path: &Path, ident: &str) -> String {
+        let script = r#"
+import sys, tty, termios, os
+out = sys.argv[1]
+rule = "─" * 60
+queued = []
+def render(buf):
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write("Fake Antigravity\r\n⣾  Running command... 3s\r\n")
+    for q in queued:
+        sys.stdout.write(f"▸ {q} (alt+m to send immediately)\r\n")
+    sys.stdout.write(f"{rule}\r\n> {buf}\r\n{rule}\r\nfake │ Gemini 4 Neon │ Medium │ 1k/1.0M\r\n")
+    sys.stdout.flush()
+def record(kind, text):
+    with open(out, "a") as fh:
+        fh.write(f"{kind}:{text}\n")
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+buf = ""
+pending = ""
+render(buf)
+try:
+    while True:
+        data = os.read(fd, 4096).decode("utf-8", "ignore")
+        if not data:
+            break
+        data = (pending + data).replace("\x1b[200~", "").replace("\x1b[201~", "")
+        pending = ""
+        i = 0
+        while i < len(data):
+            c = data[i]
+            if c == "\x1b":
+                if i + 1 >= len(data):
+                    pending = c
+                    break
+                if data[i + 1] == "m":
+                    if buf:
+                        record("STEERED", buf)
+                        buf = ""
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if c in ("\r", "\n"):
+                if buf:
+                    queued.append(buf)
+                    record("QUEUED", buf)
+                    buf = ""
+            else:
+                buf += c
+            i += 1
+        render(buf)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+"#;
+        let (pane, _) = backend
+            .host(
+                "antigravity",
+                &[
+                    "python3".into(),
+                    "-u".into(),
+                    "-c".into(),
+                    script.into(),
+                    out_path.to_string_lossy().into_owned(),
+                ],
+                Some("/tmp"),
+                &BTreeMap::new(),
+                Some(ident),
+            )
+            .expect("host fake busy antigravity");
+        pane
+    }
+
+    fn wait_for_file_line(path: &Path) -> String {
+        for _ in 0..40 {
+            if let Ok(s) = fs::read_to_string(path) {
+                if !s.trim().is_empty() {
+                    return s;
+                }
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        fs::read_to_string(path).unwrap_or_default()
+    }
+
+    #[test]
+    fn busy_antigravity_steers_with_alt_m_instead_of_queueing_follow_up() {
+        let root = env::temp_dir().join(format!("seshctl_agy_steer_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).expect("temp dir");
+        let backend = TmuxBackend::new(root.clone(), "agysteer", None);
+        if !backend.available() {
+            let _ = fs::remove_dir_all(root);
+            return;
+        }
+        // Default agy settings (no `queuedMessages`) => steering key is M-m.
+        let settings = root.join("agy-settings.json");
+        fs::write(&settings, r#"{"model":"Gemini 4 Neon (Medium)"}"#).expect("settings");
+        let key = crate::runtime::antigravity_steering_key(Some(&settings));
+        assert_eq!(key, "M-m");
+
+        let steer_out = root.join("steer.txt");
+        let pane = host_fake_busy_antigravity(&backend, &steer_out, "aaaa5555");
+        backend
+            .submit_text_verified_with_key(&pane, "steer-probe-7781", "antigravity", true, key)
+            .expect("steering submit");
+        assert_eq!(
+            wait_for_file_line(&steer_out).trim(),
+            "STEERED:steer-probe-7781",
+            "mid-turn message must reach the running turn, not the follow-up queue"
+        );
+        let _ = backend.close(&pane);
+
+        // Guard the regression itself: a plain Enter submit is a queued follow-up.
+        let enter_out = root.join("enter.txt");
+        let pane = host_fake_busy_antigravity(&backend, &enter_out, "bbbb6666");
+        backend
+            .submit_text_verified(&pane, "enter-probe-7782", "antigravity", true)
+            .expect("enter submit");
+        assert_eq!(
+            wait_for_file_line(&enter_out).trim(),
+            "QUEUED:enter-probe-7782"
+        );
+        let _ = backend.close(&pane);
+
+        backend.kill_server();
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

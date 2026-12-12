@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -1108,6 +1108,66 @@ fn composer_cursor(screen: &str) -> Option<String> {
     }
 }
 
+/// tmux key that submits the composer with ordinary turn semantics.
+pub const SUBMIT_KEY_ENTER: &str = "Enter";
+/// tmux key for Antigravity's `prompt.submit_alternate` (`Alt+M`).
+pub const SUBMIT_KEY_ANTIGRAVITY_ALTERNATE: &str = "M-m";
+
+/// Key that submits the composer *and* steers into a running turn.
+///
+/// Antigravity (`agy`) defaults `queuedMessages` to `"queue"`: `Enter` during a
+/// running turn parks the text as a follow-up (`▸ … (alt+m to send
+/// immediately)`) that is only read after the turn ends, while `Alt+M`
+/// (`M-m`) sends it into the current turn (`⎿ Sending to agent...`). With
+/// `queuedMessages = "send-immediately"` the two keys swap. When idle both
+/// keys submit an ordinary turn (verified against agy 1.5.30), so the
+/// steering key is safe whether or not a turn is running.
+///
+/// Every other built-in runtime steers (or has no queue/steer split) on
+/// `Enter`.
+pub fn steering_submit_key(runtime_id: &str) -> &'static str {
+    match runtime_id {
+        "antigravity" => antigravity_steering_key(antigravity_settings_path().as_deref()),
+        _ => SUBMIT_KEY_ENTER,
+    }
+}
+
+/// `$ANTIGRAVITY_APP_DATA_DIR/settings.json`, else
+/// `~/.gemini/antigravity-cli/settings.json`.
+pub fn antigravity_settings_path() -> Option<PathBuf> {
+    if let Some(dir) = env::var_os("ANTIGRAVITY_APP_DATA_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir).join("settings.json"));
+    }
+    env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(|home| PathBuf::from(home).join(".gemini/antigravity-cli/settings.json"))
+}
+
+/// Steering key for Antigravity given its `settings.json` path. A missing,
+/// unreadable or malformed file means agy's default `queue` mode. This only
+/// reads the runtime's own config; it never writes it.
+pub fn antigravity_steering_key(settings_path: Option<&Path>) -> &'static str {
+    let raw = settings_path.and_then(|p| std::fs::read_to_string(p).ok());
+    antigravity_steering_key_from_settings(raw.as_deref())
+}
+
+/// Pure form of [`antigravity_steering_key`] over the raw `settings.json` text.
+pub fn antigravity_steering_key_from_settings(settings_json: Option<&str>) -> &'static str {
+    let send_immediately = settings_json
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|v| {
+            v.get("queuedMessages")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().eq_ignore_ascii_case("send-immediately"))
+        })
+        .unwrap_or(false);
+    if send_immediately {
+        SUBMIT_KEY_ENTER
+    } else {
+        SUBMIT_KEY_ANTIGRAVITY_ALTERNATE
+    }
+}
+
 pub fn composer_region(runtime_id: &str, screen: &str) -> Result<Option<String>, ControlError> {
     let registry = default_registry();
     let profile = registry.get(runtime_id)?;
@@ -1124,6 +1184,59 @@ pub fn composer_region(runtime_id: &str, screen: &str) -> Result<Option<String>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_steering_key_follows_queued_messages_setting() {
+        // agy default (`queue`): Enter queues a follow-up, Alt+M steers.
+        for settings in [
+            None,
+            Some(""),
+            Some("not json"),
+            Some("[]"),
+            Some("{}"),
+            Some(r#"{"queuedMessages": "queue"}"#),
+            Some(r#"{"queuedMessages": 42}"#),
+        ] {
+            assert_eq!(
+                antigravity_steering_key_from_settings(settings),
+                SUBMIT_KEY_ANTIGRAVITY_ALTERNATE,
+                "settings {settings:?} must steer with M-m"
+            );
+        }
+        // `send-immediately`: Enter already steers and Alt+M would queue.
+        for settings in [
+            r#"{"queuedMessages": "send-immediately"}"#,
+            r#"{"queuedMessages": "  Send-Immediately "}"#,
+        ] {
+            assert_eq!(
+                antigravity_steering_key_from_settings(Some(settings)),
+                SUBMIT_KEY_ENTER,
+                "settings {settings:?} must steer with Enter"
+            );
+        }
+    }
+
+    #[test]
+    fn antigravity_steering_key_reads_settings_file() {
+        let dir =
+            env::temp_dir().join(format!("seshctl_agy_cfg_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("settings.json");
+        assert_eq!(antigravity_steering_key(Some(&path)), "M-m", "missing file");
+        assert_eq!(antigravity_steering_key(None), "M-m", "no path");
+        std::fs::write(&path, r#"{"queuedMessages":"send-immediately"}"#).expect("write");
+        assert_eq!(antigravity_steering_key(Some(&path)), "Enter");
+        std::fs::write(&path, r#"{"queuedMessages":"queue","model":"x"}"#).expect("write");
+        assert_eq!(antigravity_steering_key(Some(&path)), "M-m");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn steering_submit_key_is_enter_for_runtimes_without_queue_split() {
+        for rt in ["claude", "codex", "opencode", "cursor", "pi", "unknown"] {
+            assert_eq!(steering_submit_key(rt), SUBMIT_KEY_ENTER, "{rt}");
+        }
+    }
 
     #[test]
     fn builtin_runtime_order_matches_contract() {
