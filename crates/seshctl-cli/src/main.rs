@@ -636,7 +636,7 @@ fn cmd_doctor(root: Option<&str>, namespace: &str) -> Value {
         },
         "engine": "available",
         "runtimes": describe_runtimes(),
-        "inbound_acp": seshctl_core::acp_runtime_specs(),
+        "inbound_acp": seshctl_core::describe_inbound_acp_specs(),
         "root": {
             "path": resolved_root.to_string_lossy(),
             "exists": exists,

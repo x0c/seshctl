@@ -6,6 +6,7 @@
 
 use std::env;
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -15,9 +16,11 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::errors::ControlError;
+use crate::runtime::{check_executable, LaunchPlan};
 use crate::VERSION;
 
 pub const ACP_PANE_PREFIX: &str = "acp:";
+pub const LIVE_STREAM_SOCKET_ENV: &str = "SESHCTL_LIVE_STREAM_SOCKET";
 
 /// Honest per-runtime capability descriptor for the opt-in inbound ACP client backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -108,6 +111,53 @@ pub fn supports_inbound_acp(runtime: &str) -> bool {
     acp_runtime_spec(runtime).is_some_and(|s| s.enabled)
 }
 
+/// Returns true when `runtime` is enabled for inbound ACP AND its command binary is
+/// resolvable on the host (via `SESHCTL_ACP_CMD_<RT>` or `PATH`).
+pub fn acp_runtime_available(runtime: &str) -> bool {
+    let Ok(argv) = acp_command_for_runtime(runtime) else {
+        return false;
+    };
+    let Some(program) = argv.first() else {
+        return false;
+    };
+    if Path::new(program).is_absolute() {
+        Path::new(program).is_file()
+    } else {
+        check_executable(&LaunchPlan {
+            argv,
+            cwd: None,
+            env: Default::default(),
+        })
+        .is_ok()
+    }
+}
+
+/// Lists all active runtimes whose inbound ACP backend is both enabled and installed.
+pub fn available_inbound_acp_runtimes() -> Vec<&'static str> {
+    ACP_RUNTIME_SPECS
+        .iter()
+        .filter(|spec| spec.enabled && acp_runtime_available(spec.runtime))
+        .map(|spec| spec.runtime)
+        .collect()
+}
+
+/// JSON view of `acp_runtime_specs()` enriched with live per-host `"available"` detection.
+pub fn describe_inbound_acp_specs() -> Vec<Value> {
+    ACP_RUNTIME_SPECS
+        .iter()
+        .map(|spec| {
+            let mut val = serde_json::to_value(spec).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert(
+                    "available".to_string(),
+                    Value::Bool(spec.enabled && acp_runtime_available(spec.runtime)),
+                );
+            }
+            val
+        })
+        .collect()
+}
+
 /// Reject per-session stdio MCP servers for runtimes whose ACP adapter does not
 /// actually launch configured servers (e.g., `pi-acp`).
 pub fn validate_acp_mcp_support(runtime: &str, mcp_servers: &[Value]) -> Result<(), ControlError> {
@@ -170,6 +220,149 @@ pub fn acp_command_for_runtime(runtime: &str) -> Result<Vec<String>, ControlErro
         .iter()
         .map(|s| (*s).to_string())
         .collect())
+}
+
+/// Like `acp_command_for_runtime`, adding runtime-supported auto-approve flags
+/// (e.g. `agy acp --dangerously-skip-permissions`) when `auto_approve` is requested
+/// and no explicit `SESHCTL_ACP_CMD_<RT>` override is active.
+pub fn acp_command_for_runtime_with_options(
+    runtime: &str,
+    auto_approve: bool,
+) -> Result<Vec<String>, ControlError> {
+    let mut argv = acp_command_for_runtime(runtime)?;
+    let env_key = format!("SESHCTL_ACP_CMD_{}", runtime.to_ascii_uppercase());
+    let has_override = env::var(&env_key)
+        .ok()
+        .is_some_and(|s| !s.trim().is_empty());
+    if auto_approve
+        && !has_override
+        && runtime == "antigravity"
+        && !argv.iter().any(|a| a == "--dangerously-skip-permissions")
+    {
+        argv.push("--dangerously-skip-permissions".to_string());
+    }
+    Ok(argv)
+}
+
+/// Best-effort Unix-domain socket publisher forwarding standard ACP v1 stream
+/// notifications from `SeshCtl` ACP runs to an external observer (configured via
+/// `SESHCTL_LIVE_STREAM_SOCKET`). Never stalls or fails a run when unavailable.
+pub struct AcpLiveStreamEmitter {
+    runtime: String,
+    session_id: String,
+    socket_path: Option<String>,
+    #[cfg(unix)]
+    stream: Option<std::os::unix::net::UnixStream>,
+    last_connect_fail: Option<Instant>,
+}
+
+impl AcpLiveStreamEmitter {
+    pub fn from_env(runtime: &str, session_id: &str) -> Self {
+        let socket_path = env::var(LIVE_STREAM_SOCKET_ENV)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Self::with_socket(runtime, session_id, socket_path)
+    }
+
+    pub fn with_socket(runtime: &str, session_id: &str, socket_path: Option<String>) -> Self {
+        Self {
+            runtime: runtime.to_string(),
+            session_id: session_id.to_string(),
+            socket_path,
+            #[cfg(unix)]
+            stream: None,
+            last_connect_fail: None,
+        }
+    }
+
+    pub fn emit_chunk(&mut self, turn_id: &str, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.send_event(json!({
+            "method": "session/update",
+            "params": {
+                "sessionId": self.session_id,
+                "turnId": turn_id,
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": text }
+                }
+            }
+        }));
+    }
+
+    pub fn emit_turn_completed(&mut self, turn_id: &str, stop_reason: &str) {
+        self.send_event(json!({
+            "method": "acp/turn_completed",
+            "params": {
+                "sessionId": self.session_id,
+                "turnId": turn_id,
+                "stopReason": stop_reason,
+            }
+        }));
+    }
+
+    pub fn emit_error(&mut self, turn_id: &str, message: &str) {
+        self.send_event(json!({
+            "method": "acp/error",
+            "params": {
+                "sessionId": self.session_id,
+                "turnId": turn_id,
+                "error": { "message": message },
+            }
+        }));
+    }
+
+    #[cfg(unix)]
+    fn send_event(&mut self, event: Value) {
+        let Some(ref path) = self.socket_path else {
+            return;
+        };
+        if self.stream.is_none() {
+            if self
+                .last_connect_fail
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+            {
+                return;
+            }
+            if !Path::new(path).exists() {
+                self.last_connect_fail = Some(Instant::now());
+                return;
+            }
+            match std::os::unix::net::UnixStream::connect(path) {
+                Ok(s) => {
+                    let _ = s.set_write_timeout(Some(Duration::from_millis(300)));
+                    self.stream = Some(s);
+                }
+                Err(_) => {
+                    self.last_connect_fail = Some(Instant::now());
+                    return;
+                }
+            }
+        }
+        let envelope = json!({
+            "v": 1,
+            "protocol": "acp",
+            "runtime": self.runtime,
+            "session_id": self.session_id,
+            "event": event,
+        });
+        let Ok(mut bytes) = serde_json::to_vec(&envelope) else {
+            return;
+        };
+        bytes.push(b'\n');
+        if let Some(ref mut sock) = self.stream {
+            if sock.write_all(&bytes).is_err() {
+                self.stream = None;
+                self.last_connect_fail = Some(Instant::now());
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn send_event(&mut self, _event: Value) {}
 }
 
 /// Detect adapter-injected diagnostic or startup banner chunks that some ACP
@@ -272,6 +465,10 @@ impl AcpClientProcess {
             rx,
             next_id: 0,
         })
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        self.child.try_wait().ok().flatten().is_none()
     }
 
     fn send_json(&mut self, value: &Value) -> Result<(), ControlError> {
@@ -657,4 +854,66 @@ fn map_resume_rpc_error(session_id: &str, err: &Value) -> ControlError {
     ControlError::unavailable(format!(
         "ACP exact resume for {session_id:?} failed ({code}): {message}"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_auto_approve_adds_skip_permissions_flag() {
+        let argv = acp_command_for_runtime_with_options("antigravity", true).unwrap();
+        assert_eq!(argv, vec!["agy", "acp", "--dangerously-skip-permissions"]);
+        let argv_no = acp_command_for_runtime_with_options("antigravity", false).unwrap();
+        assert_eq!(argv_no, vec!["agy", "acp"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn live_stream_emitter_delivers_acp_envelopes_to_unix_socket() {
+        use std::os::unix::net::UnixListener;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("seshctl-acp-stream-{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock_path = dir.join("live.sock");
+        let listener = UnixListener::bind(&sock_path).unwrap();
+
+        let reader = thread::spawn(move || {
+            let (conn, _) = listener.accept().unwrap();
+            let br = BufReader::new(conn);
+            br.lines()
+                .take(2)
+                .map(|l| serde_json::from_str::<Value>(&l.unwrap()).unwrap())
+                .collect::<Vec<_>>()
+        });
+
+        let mut emitter = AcpLiveStreamEmitter::with_socket(
+            "antigravity",
+            "conv-9",
+            Some(sock_path.to_string_lossy().into_owned()),
+        );
+        emitter.emit_chunk("run-1", "hi acp");
+        emitter.emit_turn_completed("run-1", "end_turn");
+        drop(emitter);
+
+        let frames = reader.join().unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0]["protocol"], "acp");
+        assert_eq!(frames[0]["runtime"], "antigravity");
+        assert_eq!(frames[0]["session_id"], "conv-9");
+        assert_eq!(frames[0]["event"]["method"], "session/update");
+        assert_eq!(
+            frames[0]["event"]["params"]["update"]["content"]["text"],
+            "hi acp"
+        );
+        assert_eq!(frames[1]["event"]["method"], "acp/turn_completed");
+        assert_eq!(frames[1]["event"]["params"]["stopReason"], "end_turn");
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -17,8 +17,8 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::acp_client::{
-    acp_command_for_runtime, is_acp_pane, validate_acp_mcp_support, AcpClientProcess,
-    ACP_PANE_PREFIX,
+    acp_command_for_runtime, acp_command_for_runtime_with_options, is_acp_pane,
+    validate_acp_mcp_support, AcpClientProcess, AcpLiveStreamEmitter, ACP_PANE_PREFIX,
 };
 use crate::correlation::{own_message, project_event, wire_prompt, DEFAULT_NAMESPACE as CORR_NS};
 use crate::errors::ControlError;
@@ -919,8 +919,9 @@ impl LocalController {
         running_changes.insert("worker_pid".into(), json!(std::process::id()));
         let _ = store.update(run_id, &running_changes, Some(actor), None, false, None);
 
+        let mut live_emitter = AcpLiveStreamEmitter::from_env(&row.runtime, &native_id);
         let outcome: Result<crate::acp_client::AcpPromptOutcome, ControlError> = (|| {
-            let argv = acp_command_for_runtime(&row.runtime)?;
+            let argv = acp_command_for_runtime_with_options(&row.runtime, auto_approve)?;
             let mut proc = AcpClientProcess::spawn(&row.runtime, &argv, &row.cwd)?;
             let init_res = proc.initialize(Duration::from_secs(ACP_CONTROL_TIMEOUT_SECS))?;
             proc.session_resume_exact(
@@ -937,6 +938,7 @@ impl LocalController {
                 auto_approve,
                 |chunk| {
                     chunk_seq += 1;
+                    live_emitter.emit_chunk(run_id, chunk);
                     let mut body = Map::new();
                     body.insert("text".into(), Value::String(chunk.to_string()));
                     body.insert("evidence".into(), Value::String("acp_stream".into()));
@@ -961,6 +963,7 @@ impl LocalController {
         let mut final_changes = Map::new();
         match outcome {
             Ok(done) => {
+                live_emitter.emit_turn_completed(run_id, &done.stop_reason);
                 let exec_state = if done.cancelled {
                     "interrupted"
                 } else {
@@ -977,6 +980,7 @@ impl LocalController {
                 );
             }
             Err(err) => {
+                live_emitter.emit_error(run_id, &err.message);
                 final_changes.insert("execution".into(), Value::String("failed".into()));
                 final_changes.insert(
                     "error".into(),
