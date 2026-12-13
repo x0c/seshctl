@@ -210,6 +210,15 @@ ownership of that server:
   in-place upgrade keeps exactly one cross-process lock namespace while an
   older build is still running. Without it, locks move to a derived file and
   two builds running at once would no longer exclude each other.
+- Optional non-destructive CLI satisfaction surveys that temporarily replace
+  the composer box at the bottom of the screen (such as Antigravity's
+  `How's the CLI experience so far? … [0] Skip` or Claude Code's
+  `How is Claude doing this session? … 0: Dismiss`) are detected only in the
+  bottom footer after `blocked_input_cause` passes and `composer_region` is
+  absent, auto-dismissed with bounded retries and a cooldown, and followed by
+  a cold-start settle wait before pasting so the dismiss key never leaks into
+  the restored prompt. Security, workspace-trust, hooks-review, login, and
+  confirmation dialogs always remain fail-closed.
 
 A bound backend fabricates no ownership record: `owned_panes()` stays empty,
 `host()` still refuses to adopt live panes, and `close()` refuses without a

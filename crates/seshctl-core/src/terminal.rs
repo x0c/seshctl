@@ -34,6 +34,8 @@ const READY_TIMEOUT_SECS: u64 = 15;
 const READY_COLD_QUIET_MS: u64 = 400;
 const READY_WARM_QUIET_MS: u64 = 200;
 const READY_COMPOSER_SETTLE_CAP_MS: u64 = 1500;
+const SURVEY_DISMISS_MAX_ATTEMPTS: u8 = 2;
+const SURVEY_DISMISS_COOLDOWN_MS: u64 = 600;
 const COMPOSER_POLL_MS: u64 = 120;
 const PASTE_VISIBLE_POLLS: usize = 12;
 const SUBMIT_CONFIRM_POLLS: usize = 4;
@@ -176,6 +178,46 @@ pub fn blocked_input_cause(raw: Option<&str>) -> Option<&'static str> {
         return Some("confirmation_dialog");
     }
     None
+}
+
+/// Detect an optional, non-destructive CLI feedback survey overlay that temporarily
+/// replaces a runtime's composer box at the bottom of the screen, and return the
+/// documented dismiss/skip key for that overlay.
+///
+/// Only inspects the bottom footer lines and is called only after
+/// [`blocked_input_cause`] has passed and [`composer_region`] returned `Ok(None)`,
+/// so quoted survey text in scrollback or security/confirmation dialogs can never
+/// trigger dismissal.
+pub fn dismissible_survey_key(runtime_id: &str, screen: &str) -> Option<&'static str> {
+    let footer: Vec<String> = screen
+        .lines()
+        .rev()
+        .map(|l| l.trim().to_lowercase())
+        .filter(|l| !l.is_empty())
+        .take(10)
+        .collect();
+    if footer.is_empty() {
+        return None;
+    }
+    let joined = footer.join("\n");
+    match runtime_id.trim().to_lowercase().as_str() {
+        "antigravity"
+            if (joined.contains("how's the cli experience so far")
+                || joined.contains("help us improve:"))
+                && joined.contains("[0] skip") =>
+        {
+            Some("0")
+        }
+        "claude"
+            if joined.contains("how is claude doing this session")
+                && (joined.contains("0: dismiss")
+                    || joined.contains("[0] dismiss")
+                    || joined.contains("0 dismiss")) =>
+        {
+            Some("0")
+        }
+        _ => None,
+    }
 }
 
 fn alnum_only(text: &str) -> String {
@@ -889,6 +931,8 @@ impl TmuxBackend {
         let mut last_screen: Option<String> = None;
         let mut stable_since = Instant::now();
         let mut composer_seen_at: Option<Instant> = None;
+        let mut survey_dismiss_attempts: u8 = 0;
+        let mut last_survey_dismiss: Option<Instant> = None;
         let known_runtime = composer_region(runtime_id, "").is_ok();
 
         loop {
@@ -932,6 +976,21 @@ impl TmuxBackend {
                         composer_seen_at = None;
                         if first_poll {
                             saw_cold_start = true;
+                        }
+                        if let Some(dismiss_key) = dismissible_survey_key(runtime_id, &screen) {
+                            let cooldown_elapsed = last_survey_dismiss.is_none_or(|ts| {
+                                now.duration_since(ts)
+                                    >= Duration::from_millis(SURVEY_DISMISS_COOLDOWN_MS)
+                            });
+                            if survey_dismiss_attempts < SURVEY_DISMISS_MAX_ATTEMPTS
+                                && cooldown_elapsed
+                            {
+                                self.send_keys_unlocked(pane, &[dismiss_key])?;
+                                survey_dismiss_attempts += 1;
+                                last_survey_dismiss = Some(now);
+                                last_screen = None;
+                                saw_cold_start = true;
+                            }
                         }
                     }
                 } else if !screen.trim().is_empty()
@@ -1578,6 +1637,145 @@ finally:
             .submit_text_verified(&pane, "stuck-prompt-test-9999", "pi", true)
             .expect_err("stuck composer must fail with uncertain_delivery");
         assert_eq!(err.code, crate::errors::CODE_UNCERTAIN_DELIVERY);
+
+        let _ = backend.close(&pane);
+        backend.kill_server();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn dismissible_survey_key_matches_footer_overlays_only() {
+        let agy_survey = "\
+• Plug in and verify device status.\n\
+\n\
+How's the CLI experience so far? Help us improve:\n\
+[1] Good  [2] Fine  [3] Bad  [0] Skip\n\
+\n\
+Codes │ Gemini 4 Neon │ High │ 831k/1.0M\n";
+        assert_eq!(blocked_input_cause(Some(agy_survey)), None);
+        assert_eq!(dismissible_survey_key("antigravity", agy_survey), Some("0"));
+        assert_eq!(dismissible_survey_key("pi", agy_survey), None);
+
+        // Quoted survey text buried above the bottom footer must never trigger.
+        let mut quoted = String::from(
+            "User quoted:\nHow's the CLI experience so far? Help us improve:\n[1] Good  [2] Fine  [3] Bad  [0] Skip\n",
+        );
+        for i in 0..12 {
+            quoted.push_str(&format!("line {i} of later output\n"));
+        }
+        assert_eq!(dismissible_survey_key("antigravity", &quoted), None);
+
+        // Security/trust/confirmation prompts must stay blocked and never auto-dismiss.
+        let trust_prompt = "Do you trust the files in this folder?\nYes, proceed / No, exit\n";
+        assert_eq!(
+            blocked_input_cause(Some(trust_prompt)),
+            Some("workspace_trust_dialog")
+        );
+        assert_eq!(dismissible_survey_key("antigravity", trust_prompt), None);
+
+        // Claude Code optional session feedback survey in footer.
+        let claude_survey =
+            "How is Claude doing this session? (optional)\n1: Bad  2: Fine  3: Good  0: Dismiss\n";
+        assert_eq!(blocked_input_cause(Some(claude_survey)), None);
+        assert_eq!(dismissible_survey_key("claude", claude_survey), Some("0"));
+    }
+
+    #[test]
+    fn antigravity_feedback_survey_auto_dismissed_before_submit() {
+        let root = env::temp_dir().join(format!("seshctl_agy_survey_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).expect("temp dir");
+        let backend = TmuxBackend::new(root.clone(), "agysurvey", None);
+        if !backend.available() {
+            let _ = fs::remove_dir_all(root);
+            return;
+        }
+        let out_file = root.join("submitted.txt");
+        let script = r#"
+import sys, time, tty, termios, os
+
+out_path = sys.argv[1]
+rule = "─" * 60
+
+def render_survey():
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write(
+        "Previous assistant response.\r\n\r\n"
+        "How's the CLI experience so far? Help us improve:\r\n"
+        "[1] Good  [2] Fine  [3] Bad  [0] Skip\r\n\r\n"
+        "Codes │ Gemini 4 Neon │ High │ 831k/1.0M\r\n"
+    )
+    sys.stdout.flush()
+
+def render_composer(buf):
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write(
+        "Previous assistant response.\r\n"
+        f"{rule}\r\n> {buf}\r\n{rule}\r\n"
+        "Codes │ Gemini 4 Neon │ High │ 831k/1.0M\r\n"
+    )
+    sys.stdout.flush()
+
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+in_survey = True
+buf = ""
+render_survey()
+try:
+    while True:
+        ch = os.read(fd, 4096).decode("utf-8", "ignore")
+        if not ch:
+            break
+        if in_survey:
+            if "0" in ch:
+                in_survey = False
+                render_composer(buf)
+            continue
+        ch = ch.replace("\x1b[200~", "").replace("\x1b[201~", "")
+        for c in ch:
+            if c in ("\r", "\n"):
+                if buf:
+                    with open(out_path, "w", encoding="utf-8") as fh:
+                        fh.write(buf)
+                    buf = ""
+                    render_composer(buf)
+                    time.sleep(2)
+                    raise SystemExit(0)
+            else:
+                buf += c
+        render_composer(buf)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+"#;
+        let (pane, _) = backend
+            .host(
+                "antigravity",
+                &[
+                    "python3".into(),
+                    "-u".into(),
+                    "-c".into(),
+                    script.into(),
+                    out_file.to_string_lossy().into_owned(),
+                ],
+                Some("/tmp"),
+                &BTreeMap::new(),
+                Some("eeee7777"),
+            )
+            .expect("host fake survey antigravity");
+
+        backend
+            .submit_text_verified(
+                &pane,
+                "re-fetch devices and test again",
+                "antigravity",
+                true,
+            )
+            .expect("must auto-dismiss optional survey and submit cleanly");
+        assert_eq!(
+            wait_for_file_line(&out_file).trim(),
+            "re-fetch devices and test again",
+            "dismiss key '0' must not leak into the restored composer"
+        );
 
         let _ = backend.close(&pane);
         backend.kill_server();
