@@ -965,11 +965,6 @@ impl TmuxBackend {
                             || now.duration_since(seen_at)
                                 >= Duration::from_millis(READY_COMPOSER_SETTLE_CAP_MS);
                         if settled {
-                            if runtime_id == "pi" && !region.trim().is_empty() {
-                                return Err(ControlError::conflict(
-                                    "Pi's input contains a draft; refusing to overwrite it.",
-                                ));
-                            }
                             return Ok(Some(region));
                         }
                     } else {
@@ -1637,6 +1632,67 @@ finally:
             .submit_text_verified(&pane, "stuck-prompt-test-9999", "pi", true)
             .expect_err("stuck composer must fail with uncertain_delivery");
         assert_eq!(err.code, crate::errors::CODE_UNCERTAIN_DELIVERY);
+
+        let _ = backend.close(&pane);
+        backend.kill_server();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn submit_text_verified_allows_pi_nonempty_composer_region() {
+        let root = env::temp_dir().join(format!("seshctl_pi_nonempty_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).expect("temp dir");
+        let backend = TmuxBackend::new(root.clone(), "pinonempty", None);
+        if !backend.available() {
+            let _ = fs::remove_dir_all(root);
+            return;
+        }
+        // Fake Pi TUI whose composer region already has non-empty text (e.g. a
+        // status/hint/placeholder line between horizontal rules) before submit.
+        let script = r#"
+import sys, time, tty, termios, os
+rule = "─" * 60
+def render(buf):
+    sys.stdout.write("\x1b[2J\x1b[H")
+    body = buf if buf else "Steering hint"
+    sys.stdout.write(f"Fake Pi\r\n{rule}\r\n{body}\r\n{rule}\r\nstatus │ 1 turn\r\n")
+    sys.stdout.flush()
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+buf = ""
+render(buf)
+try:
+    while True:
+        ch = os.read(fd, 4096).decode("utf-8", "ignore")
+        if not ch:
+            break
+        ch = ch.replace("\x1b[200~", "").replace("\x1b[201~", "")
+        for c in ch:
+            if c in ("\r", "\n"):
+                buf = ""
+                render(buf)
+                time.sleep(2)
+                raise SystemExit(0)
+            else:
+                buf += c
+        render(buf)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+"#;
+        let (pane, _) = backend
+            .host(
+                "pi",
+                &["python3".into(), "-u".into(), "-c".into(), script.into()],
+                Some("/tmp"),
+                &BTreeMap::new(),
+                Some("eeee5555"),
+            )
+            .expect("host fake pi with nonempty composer");
+
+        backend
+            .submit_text_verified(&pane, "测试", "pi", true)
+            .expect("Pi must not refuse delivery when composer region is non-empty");
 
         let _ = backend.close(&pane);
         backend.kill_server();
