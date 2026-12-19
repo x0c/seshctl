@@ -1533,6 +1533,8 @@ def render(buf):
 fd = sys.stdin.fileno()
 old = termios.tcgetattr(fd)
 tty.setraw(fd)
+sys.stdout.write("\x1b[?2004h")
+sys.stdout.flush()
 buf = ""
 enters = 0
 render(buf)
@@ -1541,18 +1543,21 @@ try:
         ch = os.read(fd, 4096).decode("utf-8", "ignore")
         if not ch:
             break
-        # Strip bracketed paste markers
-        ch = ch.replace("\x1b[200~", "").replace("\x1b[201~", "")
-        for c in ch:
-            if c in ("\r", "\n"):
-                enters += 1
-                if enters >= 2:
-                    buf = ""
-                    render(buf)
-                    time.sleep(2)
-                    raise SystemExit(0)
-            else:
-                buf += c
+        # Treat text inside bracketed paste as literal input, not Enter keypresses
+        if "\x1b[200~" in ch or "\x1b[201~" in ch:
+            pasted = ch.replace("\x1b[200~", "").replace("\x1b[201~", "")
+            buf += pasted.replace("\r", " ").replace("\n", " ")
+        else:
+            for c in ch:
+                if c in ("\r", "\n"):
+                    enters += 1
+                    if enters >= 2:
+                        buf = ""
+                        render(buf)
+                        time.sleep(2)
+                        raise SystemExit(0)
+                else:
+                    buf += c
         render(buf)
 finally:
     termios.tcsetattr(fd, termios.TCSADRAIN, old)
