@@ -6,7 +6,7 @@ Launch and track local **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor**,
 
 This is a **Python library + JSON CLI + ACP adapter** — not a TUI, not a session manager, not a history parser (history observation is delegated to [SeshKit](https://github.com/x0c/seshkit)).
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![CI](https://github.com/x0c/seshctl/actions/workflows/ci.yml/badge.svg)](https://github.com/x0c/seshctl/actions/workflows/ci.yml)
 
 Status: 0.1.5 (see [docs/INTEGRATION.md](docs/INTEGRATION.md) and [docs/CONTRACT.md](docs/CONTRACT.md)). Per-runtime limits are listed below.
@@ -270,4 +270,4 @@ spends quota; `live` tests run only via the manual canonical-repo job.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MITNC-1.0 — see [LICENSE](LICENSE).

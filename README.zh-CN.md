@@ -6,7 +6,7 @@
 
 这是 **Python 库 + JSON 命令行 + ACP 适配器**，不是终端界面、不是会话管理器、也不是历史解析器（历史观测委托给 [SeshKit](https://github.com/x0c/seshkit)）。
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![CI](https://github.com/x0c/seshctl/actions/workflows/ci.yml/badge.svg)](https://github.com/x0c/seshctl/actions/workflows/ci.yml)
 
 状态：0.1.5（见 [docs/INTEGRATION.md](docs/INTEGRATION.md) 与 [docs/CONTRACT.md](docs/CONTRACT.md)）。各运行时限制见下文。
@@ -252,4 +252,4 @@ file:// URI）与唯一临时目录的外部消费者验证。默认 CI 永不�
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。
+MITNC-1.0，见 [LICENSE](LICENSE)。

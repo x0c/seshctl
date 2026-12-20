@@ -4,7 +4,7 @@ description = "Dual-stack ACP v1 (stable) and v2 (Preview) stdio protocol adapte
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 
 [dependencies]
