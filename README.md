@@ -1,5 +1,9 @@
 # SeshCtl
 
+<!-- no-claude-badge:start -->
+[![Anthropic Claude: Prohibited](https://img.shields.io/badge/Anthropic_Claude-Prohibited-dc2626.svg)](./LICENSE)
+<!-- no-claude-badge:end -->
+
 **Languages:** English | [简体中文](README.zh-CN.md)
 
 Launch and track local **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor**, **Pi**, and **Antigravity** coding-agent sessions from Python: pure launch plans, best-effort session start with runtime fallback, audited runs, and per-session stdio MCP wiring. Also ships an [agent-client-protocol](https://github.com/agentclientprotocol/agent-client-protocol) (ACP) adapter.
