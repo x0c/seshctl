@@ -786,8 +786,10 @@ def test_detached_supervisor_survives_initiating_exit(tmp_path):
             time.sleep(0.5)
         assert record is not None and record["execution"] == "completed", record
         assert controller.reap_children() == [], "settled runs must leave no live children behind"
+        from seshctl.correlation import own_message
+
         transcript = backend.capture(controller_pane(file_root, handle))
-        assert run_id in transcript
+        assert own_message(transcript, run_id) == "initial"
         del controller
 
     def controller_pane(file_root, handle):

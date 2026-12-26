@@ -769,10 +769,21 @@ class FileHistory:
     def observe(self, reader, run_id, base_seq, events, runtime=""):
         import re as _re
 
+        from seshctl.correlation import compact_namespace
+
         text = self._read(reader["binding"])
-        pattern = r"\[" + _re.escape(self.namespace) + r" run=(run_[0-9a-f]+) message=([\w-]+)\]"
-        found = _re.findall(pattern, text)
-        mine = sorted({m for r, m in found if r == run_id})
+        short_run = (run_id[4:] if run_id.startswith("run_") else run_id)[:8]
+        full_hex = run_id[4:] if run_id.startswith("run_") else run_id
+        tag = compact_namespace(self.namespace)
+        compact_pat = r"\[" + _re.escape(tag) + r":([0-9a-f]+)(?:\.([\w-]+))?\]"
+        legacy_pat = r"\[" + _re.escape(self.namespace) + r" run=(run_[0-9a-f]+) message=([\w-]+)\]"
+        mine_set = {
+            (m or "initial")
+            for r, m in _re.findall(compact_pat, text)
+            if r in (short_run, full_hex)
+        }
+        mine_set.update(m for r, m in _re.findall(legacy_pat, text) if r == run_id)
+        mine = sorted(mine_set)
         if not mine:
             return ({"recorded": False}, False)
         obs = script_observation(run_id, message_ids=mine, outcome=self.outcome, evidence=self.evidence)

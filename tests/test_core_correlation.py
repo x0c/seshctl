@@ -104,10 +104,22 @@ def test_legacy_namespace_injected_explicitly():
     # Compatibility hosts pass their legacy namespace as an explicit argument;
     # no downstream name is hardcoded in the generic module.
     text = wire_prompt("run_abc123", "m-9", "brief", namespace="Corral")
-    assert "[Corral run=run_abc123 message=m-9]" in text
+    assert "[corral:abc123.m-9]" in text
     assert own_message(text, "run_abc123", namespace="Corral") == "m-9"
     # Namespaces do not cross-match.
     assert own_message(text, "run_abc123") is None
+
+    # Initial messages omit the message suffix and truncate long run IDs to 8 hex chars.
+    full_run = "run_17b3c837d04d488d9d3c2f98a2704c30"
+    initial_text = wire_prompt(full_run, "initial", "brief", namespace="Corral")
+    assert "[corral:17b3c837]" in initial_text
+    assert own_message(initial_text, full_run, namespace="Corral") == "initial"
+    assert own_message(initial_text, full_run) is None
+
+    # Legacy long markers remain readable for existing native histories.
+    legacy = f"brief\n\n[Corral run={full_run} message=m-9]"
+    assert own_message(legacy, full_run, namespace="Corral") == "m-9"
+    assert own_message(legacy, full_run) is None
 
 
 def test_correlate_unrecorded_without_marker():

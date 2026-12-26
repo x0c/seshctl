@@ -31,12 +31,40 @@ _RESULT_TEXT_LIMIT = 20_000
 _ERROR_TEXT_LIMIT = 400
 
 
-def _marker_pattern(namespace: str) -> re.Pattern[str]:
+_SHORT_RUN_LEN = 8
+_MIN_GENERIC_HEX_LEN = 4
+
+
+def compact_namespace(namespace: str) -> str:
+    """Derive a short, deterministic lowercase tag from a marker namespace."""
+    parts = [p for p in re.split(r"[-_\s]+", namespace) if p]
+    if not parts:
+        return "sc"
+    if len(parts) == 1:
+        return parts[0].lower()
+    return "".join(part[0].lower() for part in parts)
+
+
+def _short_run_token(run_id: str) -> str:
+    body = run_id[4:] if run_id.startswith("run_") else run_id
+    return body[:_SHORT_RUN_LEN]
+
+
+def _compact_marker_pattern(namespace: str) -> re.Pattern[str]:
+    tag = compact_namespace(namespace)
+    return re.compile(r"\[" + re.escape(tag) + r":([0-9a-f]+)(?:\.([\w-]+))?\]")
+
+
+def _legacy_marker_pattern(namespace: str) -> re.Pattern[str]:
     return re.compile(r"\[" + re.escape(namespace) + r" run=(run_[0-9a-f]+) message=([\w-]+)\]")
 
 
 def marker(run_id: str, message_id: str, *, namespace: str = DEFAULT_NAMESPACE) -> str:
-    return f"[{namespace} run={run_id} message={message_id}]"
+    tag = compact_namespace(namespace)
+    short_run = _short_run_token(run_id)
+    if message_id == "initial":
+        return f"[{tag}:{short_run}]"
+    return f"[{tag}:{short_run}.{message_id}]"
 
 
 def wire_prompt(run_id: str, message_id: str, prompt: str, *, namespace: str = DEFAULT_NAMESPACE) -> str:
@@ -58,8 +86,24 @@ def validate_prompt(text: str, *, max_chars: int = MAX_PROMPT_CHARS) -> str:
 
 
 def own_message(text: str | None, run_id: str, *, namespace: str = DEFAULT_NAMESPACE) -> str | None:
-    pattern = _marker_pattern(namespace)
-    return next((match.group(2) for match in pattern.finditer(text or "") if match.group(1) == run_id), None)
+    raw = text or ""
+    expected_short = _short_run_token(run_id)
+    expected_full = run_id[4:] if run_id.startswith("run_") else run_id
+    for match in _compact_marker_pattern(namespace).finditer(raw):
+        if match.group(1) in (expected_short, expected_full):
+            return match.group(2) or "initial"
+    for match in _legacy_marker_pattern(namespace).finditer(raw):
+        if match.group(1) == run_id:
+            return match.group(2)
+    return None
+
+
+def has_marker(text: str | None, *, namespace: str = DEFAULT_NAMESPACE) -> bool:
+    raw = text or ""
+    for match in _compact_marker_pattern(namespace).finditer(raw):
+        if len(match.group(1)) >= _MIN_GENERIC_HEX_LEN:
+            return True
+    return _legacy_marker_pattern(namespace).search(raw) is not None
 
 
 def _field(event: Any, name: str, default: Any = None) -> Any:
@@ -311,7 +355,9 @@ __all__ = [
     "MAX_PROMPT_CHARS",
     "build_result",
     "compact_event",
+    "compact_namespace",
     "correlate",
+    "has_marker",
     "marker",
     "own_message",
     "project_event",

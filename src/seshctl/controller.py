@@ -341,8 +341,31 @@ def _marker_run_for_session(text: Any, namespaces: tuple[str, ...], session_id: 
     """
     import re
 
+    from seshctl.correlation import own_message
+
     if not isinstance(text, str):
         return None
+    # Fast path for compact and legacy markers: match against known runs for this session.
+    candidates: list[dict] = []
+    if hasattr(run_store, "recent"):
+        try:
+            candidates = [r for r in run_store.recent(50) if r.get("session_ref") == session_id]
+        except Exception:
+            candidates = []
+    elif hasattr(run_store, "for_target"):
+        try:
+            candidates = list(run_store.for_target(session_id))
+        except Exception:
+            candidates = []
+    for record in candidates:
+        run_id = record.get("run_id")
+        if not isinstance(run_id, str):
+            continue
+        for namespace in namespaces:
+            if own_message(text, run_id, namespace=namespace) is not None:
+                return run_id
+
+    # Legacy direct-lookup fallback (also supports minimal fake stores exposing only get()).
     for namespace in namespaces:
         match = re.search(r"\[" + re.escape(namespace) + r" run=(run_[0-9a-f]+) message=([\w-]+)\]", text)
         if not match:

@@ -17,8 +17,54 @@ const EVENT_TEXT_LIMIT: usize = 1_200;
 const RESULT_TEXT_LIMIT: usize = 20_000;
 const ERROR_TEXT_LIMIT: usize = 400;
 
+const SHORT_RUN_LEN: usize = 8;
+const MIN_GENERIC_HEX_LEN: usize = 4;
+
+/// Derive a short, deterministic lowercase tag from a marker namespace.
+///
+/// Multi-segment names (split on `-`, `_`, or ASCII whitespace) collapse to
+/// their initials (e.g. `"session-control"` -> `"sc"`). Single-word names
+/// lowercase verbatim (e.g. `"demo"` -> `"demo"`).
+pub fn compact_namespace(namespace: &str) -> String {
+    let parts: Vec<&str> = namespace
+        .split(|c: char| c == '-' || c == '_' || c.is_ascii_whitespace())
+        .filter(|part| !part.is_empty())
+        .collect();
+    match parts.len() {
+        0 => "sc".to_string(),
+        1 => parts[0].to_ascii_lowercase(),
+        _ => parts
+            .iter()
+            .filter_map(|part| part.chars().next())
+            .map(|c| c.to_ascii_lowercase())
+            .collect(),
+    }
+}
+
+fn short_run_token(run_id: &str) -> &str {
+    let body = run_id.strip_prefix("run_").unwrap_or(run_id);
+    match body.char_indices().nth(SHORT_RUN_LEN) {
+        Some((idx, _)) => &body[..idx],
+        None => body,
+    }
+}
+
+fn is_valid_hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_valid_message_id(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
 pub fn marker(run_id: &str, message_id: &str, namespace: &str) -> String {
-    format!("[{namespace} run={run_id} message={message_id}]")
+    let tag = compact_namespace(namespace);
+    let short_run = short_run_token(run_id);
+    if message_id == "initial" {
+        format!("[{tag}:{short_run}]")
+    } else {
+        format!("[{tag}:{short_run}.{message_id}]")
+    }
 }
 
 pub fn wire_prompt(run_id: &str, message_id: &str, prompt: &str, namespace: &str) -> String {
@@ -42,9 +88,33 @@ pub fn validate_prompt(text: &str, max_chars: usize) -> Result<&str, ControlErro
     Ok(text)
 }
 
-pub fn own_message(text: Option<&str>, run_id: &str, namespace: &str) -> Option<String> {
-    let text = text?;
+fn parse_compact_marker<'a>(text: &'a str, tag: &str) -> Vec<(&'a str, &'a str)> {
+    let prefix = format!("[{tag}:");
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(pos) = rest.find(&prefix) {
+        let after_prefix = &rest[pos + prefix.len()..];
+        let Some(close_idx) = after_prefix.find(']') else {
+            break;
+        };
+        let inner = &after_prefix[..close_idx];
+        let (run_tok, msg_id) = match inner.split_once('.') {
+            Some((r, m)) => (r, m),
+            None => (inner, "initial"),
+        };
+        if is_valid_hex(run_tok) && is_valid_message_id(msg_id) {
+            found.push((run_tok, msg_id));
+            rest = &after_prefix[close_idx + 1..];
+        } else {
+            rest = after_prefix;
+        }
+    }
+    found
+}
+
+fn parse_legacy_marker<'a>(text: &'a str, namespace: &str) -> Vec<(&'a str, &'a str)> {
     let prefix = format!("[{namespace} run=");
+    let mut found = Vec::new();
     let mut rest = text;
     while let Some(pos) = rest.find(&prefix) {
         let after_prefix = &rest[pos + prefix.len()..];
@@ -59,21 +129,48 @@ pub fn own_message(text: Option<&str>, run_id: &str, namespace: &str) -> Option<
             continue;
         };
         let found_msg = &after_msg[..close_idx];
-        let valid_run = found_run.starts_with("run_")
-            && found_run.len() > 4
-            && found_run[4..]
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        let valid_msg = !found_msg.is_empty()
-            && found_msg
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-        if valid_run && valid_msg && found_run == run_id {
+        let valid_run = found_run
+            .strip_prefix("run_")
+            .is_some_and(is_valid_hex);
+        if valid_run && is_valid_message_id(found_msg) {
+            found.push((found_run, found_msg));
+            rest = &after_msg[close_idx + 1..];
+        } else {
+            rest = after_prefix;
+        }
+    }
+    found
+}
+
+pub fn own_message(text: Option<&str>, run_id: &str, namespace: &str) -> Option<String> {
+    let text = text?;
+    let tag = compact_namespace(namespace);
+    let expected_short = short_run_token(run_id);
+    let expected_full = run_id.strip_prefix("run_").unwrap_or(run_id);
+    for (run_tok, msg_id) in parse_compact_marker(text, &tag) {
+        if run_tok == expected_short || run_tok == expected_full {
+            return Some(msg_id.to_string());
+        }
+    }
+    for (found_run, found_msg) in parse_legacy_marker(text, namespace) {
+        if found_run == run_id {
             return Some(found_msg.to_string());
         }
-        rest = &after_msg[close_idx + 1..];
     }
     None
+}
+
+/// Return `true` when `text` contains any well-formed compact or legacy
+/// correlation marker for `namespace`.
+pub fn has_marker(text: &str, namespace: &str) -> bool {
+    let tag = compact_namespace(namespace);
+    if parse_compact_marker(text, &tag)
+        .iter()
+        .any(|(run_tok, _)| run_tok.len() >= MIN_GENERIC_HEX_LEN)
+    {
+        return true;
+    }
+    !parse_legacy_marker(text, namespace).is_empty()
 }
 
 fn trim_text(text: &str, limit: usize) -> String {
@@ -507,6 +604,16 @@ mod tests {
     #[test]
     fn marker_and_own_message_ignore_other_runs() {
         let prompt = wire_prompt("run_abcd1234", "msg_1", "fix bug", DEFAULT_NAMESPACE);
+        assert_eq!(marker("run_abcd1234", "initial", DEFAULT_NAMESPACE), "[sc:abcd1234]");
+        assert_eq!(marker("run_abcd1234", "msg_1", DEFAULT_NAMESPACE), "[sc:abcd1234.msg_1]");
+        assert_eq!(
+            marker(
+                "run_17b3c837d04d488d9d3c2f98a2704c30",
+                "initial",
+                "demo"
+            ),
+            "[demo:17b3c837]"
+        );
         assert_eq!(
             own_message(Some(&prompt), "run_abcd1234", DEFAULT_NAMESPACE),
             Some("msg_1".into())
@@ -515,6 +622,28 @@ mod tests {
             own_message(Some(&prompt), "run_deadbeef", DEFAULT_NAMESPACE),
             None
         );
+
+        let full_run = "run_17b3c837d04d488d9d3c2f98a2704c30";
+        let initial_prompt = wire_prompt(full_run, "initial", "brief", "demo");
+        assert_eq!(
+            own_message(Some(&initial_prompt), full_run, "demo"),
+            Some("initial".into())
+        );
+        // Namespaces stay isolated.
+        assert_eq!(
+            own_message(Some(&initial_prompt), full_run, DEFAULT_NAMESPACE),
+            None
+        );
+        // Legacy long markers remain readable for existing histories.
+        let legacy = format!("brief\n\n[demo run={full_run} message=initial]");
+        assert_eq!(
+            own_message(Some(&legacy), full_run, "demo"),
+            Some("initial".into())
+        );
+        assert!(has_marker(&initial_prompt, "demo"));
+        assert!(has_marker(&legacy, "demo"));
+        assert!(!has_marker(&initial_prompt, DEFAULT_NAMESPACE));
+        assert!(!has_marker("plain [demo:z1] text", "demo"));
     }
 
     #[test]

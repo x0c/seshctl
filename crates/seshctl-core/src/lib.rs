@@ -34,8 +34,8 @@ pub use controller::{
     sessions_filename, LocalController, SessionController, SessionRegistry, SessionRow,
 };
 pub use correlation::{
-    build_result, compact_event, correlate, marker, own_message, project_event, validate_prompt,
-    wire_prompt, DEFAULT_NAMESPACE as CORRELATION_DEFAULT_NAMESPACE,
+    build_result, compact_event, compact_namespace, correlate, has_marker, marker, own_message,
+    project_event, validate_prompt, wire_prompt, DEFAULT_NAMESPACE as CORRELATION_DEFAULT_NAMESPACE,
 };
 pub use errors::{
     ok_envelope, ControlError, Envelope, ErrorPayload, CODE_CONFLICT, CODE_CREATE_EXHAUSTED,

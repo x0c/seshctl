@@ -158,7 +158,7 @@ IFS= read -r prompt
 IFS= read -r blank
 IFS= read -r marker
 [ "$prompt" = 'isolated Pi fixture' ] && [ -z "$blank" ] || exit 28
-case "$marker" in '[session-control run='*' message=initial]') ;; *) exit 29 ;; esac
+case "$marker" in '[sc:'*']') ;; *) exit 29 ;; esac
 printf '%s\n' "$TEST_PI_HEADER" > "$TEST_PI_HISTORY"
 printf '{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-11T02:00:01Z","message":{"role":"user","content":"%s\\n\\n%s"}}\n' "$prompt" "$marker" >> "$TEST_PI_HISTORY"
 printf '%s\n' '{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-12-11T02:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"fixture response"}],"stopReason":"stop"}}' >> "$TEST_PI_HISTORY"

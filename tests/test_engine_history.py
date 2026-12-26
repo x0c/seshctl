@@ -74,7 +74,7 @@ def test_marker_round_trip_and_positions() -> None:
 
     run, msg = "run_abc123", "initial"
     marker = H.make_marker(run, msg)
-    assert marker.startswith(f"[{DEFAULT_NAMESPACE} run=")
+    assert marker == "[sc:abc123]"
     assert H.own_message("brief text\n\n" + marker, run) == msg
     assert H.own_message(marker + "\nbrief text", run) == msg
     long_brief = "前言 " * 200 + "\n\n" + marker
@@ -89,11 +89,9 @@ def test_marker_round_trip_and_positions() -> None:
 
 
 def test_wire_prompt_keeps_brief_first() -> None:
-    from seshctl.history import DEFAULT_NAMESPACE
-
     wired = H.wire_prompt("run_abc123", "m1", "do the repair")
     assert wired.startswith("do the repair")
-    assert f"[{DEFAULT_NAMESPACE} run=run_abc123 message=m1]" in wired
+    assert "[sc:abc123.m1]" in wired
 
 
 def test_correlate_ignores_quoted_markers_and_old_inputs() -> None:
