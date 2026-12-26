@@ -54,7 +54,9 @@ fn is_valid_hex(s: &str) -> bool {
 }
 
 fn is_valid_message_id(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
 pub fn marker(run_id: &str, message_id: &str, namespace: &str) -> String {
@@ -129,9 +131,7 @@ fn parse_legacy_marker<'a>(text: &'a str, namespace: &str) -> Vec<(&'a str, &'a 
             continue;
         };
         let found_msg = &after_msg[..close_idx];
-        let valid_run = found_run
-            .strip_prefix("run_")
-            .is_some_and(is_valid_hex);
+        let valid_run = found_run.strip_prefix("run_").is_some_and(is_valid_hex);
         if valid_run && is_valid_message_id(found_msg) {
             found.push((found_run, found_msg));
             rest = &after_msg[close_idx + 1..];
@@ -604,14 +604,16 @@ mod tests {
     #[test]
     fn marker_and_own_message_ignore_other_runs() {
         let prompt = wire_prompt("run_abcd1234", "msg_1", "fix bug", DEFAULT_NAMESPACE);
-        assert_eq!(marker("run_abcd1234", "initial", DEFAULT_NAMESPACE), "[sc:abcd1234]");
-        assert_eq!(marker("run_abcd1234", "msg_1", DEFAULT_NAMESPACE), "[sc:abcd1234.msg_1]");
         assert_eq!(
-            marker(
-                "run_17b3c837d04d488d9d3c2f98a2704c30",
-                "initial",
-                "demo"
-            ),
+            marker("run_abcd1234", "initial", DEFAULT_NAMESPACE),
+            "[sc:abcd1234]"
+        );
+        assert_eq!(
+            marker("run_abcd1234", "msg_1", DEFAULT_NAMESPACE),
+            "[sc:abcd1234.msg_1]"
+        );
+        assert_eq!(
+            marker("run_17b3c837d04d488d9d3c2f98a2704c30", "initial", "demo"),
             "[demo:17b3c837]"
         );
         assert_eq!(
