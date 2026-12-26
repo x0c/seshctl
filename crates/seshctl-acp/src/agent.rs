@@ -1,19 +1,19 @@
 //! Dual-stack ACP `ControlAgent` state machine and shared JSON-RPC dispatch.
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 use seshctl_core::controller::SessionController;
-use seshctl_core::models::RunState;
 use seshctl_core::{PACKAGE_NAME, VERSION};
 use uuid::Uuid;
 
 use crate::protocol::{
-    control_err_to_rpc, normalize_acp_mcp_servers, validate_prompt_blocks, RpcError, ERR_INTERNAL,
-    ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_UNSUPPORTED_VERSION,
-    SUPPORTED_PROTOCOL_VERSIONS,
+    build_v1_prompt_response, control_err_to_rpc, normalize_acp_mcp_servers,
+    reject_additional_directories, validate_cwd, validate_prompt_blocks, RpcError,
+    ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_SESSION_NOT_FOUND,
+    ERR_UNSUPPORTED_VERSION, SUPPORTED_PROTOCOL_VERSIONS,
 };
+use crate::v1::LiveRunStreamer;
 
 /// Dual-stack ACP v1/v2 agent over a shared `SessionController`.
 pub struct ControlAgent<'a> {
@@ -22,7 +22,9 @@ pub struct ControlAgent<'a> {
     pub(crate) actor: String,
     pub(crate) negotiated_version: Option<u64>,
     pub(crate) saw_non_init_request: bool,
+    pub(crate) attached_sessions: HashSet<String>,
     pub(crate) active_runs: HashMap<String, String>,
+    pub(crate) cancelled_runs: HashSet<String>,
     pub(crate) v2_idempotency: HashMap<(String, String), String>,
 }
 
@@ -38,7 +40,9 @@ impl<'a> ControlAgent<'a> {
             actor: actor.into(),
             negotiated_version: None,
             saw_non_init_request: false,
+            attached_sessions: HashSet::new(),
             active_runs: HashMap::new(),
+            cancelled_runs: HashSet::new(),
             v2_idempotency: HashMap::new(),
         }
     }
@@ -243,24 +247,14 @@ impl<'a> ControlAgent<'a> {
     }
 
     fn handle_session_new(&mut self, params: &Value, version: u64) -> Result<Value, RpcError> {
-        let cwd = params
-            .get("cwd")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                RpcError::new(ERR_INVALID_PARAMS, "session/new requires an absolute cwd")
-            })?;
-        if !Path::new(cwd).is_absolute() {
-            return Err(RpcError::new(
-                ERR_INVALID_PARAMS,
-                "session/new cwd must be an absolute path",
-            ));
-        }
+        let cwd = validate_cwd(params, "session/new", true)?.expect("required cwd validated");
+        reject_additional_directories(params)?;
         let mcp = normalize_acp_mcp_servers(params.get("mcpServers"), version)?;
         let handle = self
             .controller
-            .create(&self.runtime, cwd, None, &mcp, &self.actor)
+            .create(&self.runtime, &cwd, None, &mcp, &self.actor)
             .map_err(|e| control_err_to_rpc(&e, None))?;
+        self.attached_sessions.insert(handle.id.clone());
         if version >= 2 {
             Ok(json!({
                 "sessionId": handle.id,
@@ -294,10 +288,23 @@ impl<'a> ControlAgent<'a> {
             .unwrap_or_default()
             .into_iter()
             .map(|s| {
-                json!({
-                    "sessionId": s.get("id").cloned().unwrap_or(Value::Null),
-                    "cwd": s.get("cwd").cloned().unwrap_or(Value::Null),
-                })
+                let mut item = Map::new();
+                item.insert(
+                    "sessionId".into(),
+                    s.get("id").cloned().unwrap_or(Value::Null),
+                );
+                item.insert("cwd".into(), s.get("cwd").cloned().unwrap_or(Value::Null));
+                if let Some(title) = s.get("title").filter(|v| v.is_string()) {
+                    item.insert("title".into(), title.clone());
+                }
+                if let Some(updated) = s
+                    .get("updatedAt")
+                    .or_else(|| s.get("updated_at"))
+                    .filter(|v| v.is_string())
+                {
+                    item.insert("updatedAt".into(), updated.clone());
+                }
+                Value::Object(item)
             })
             .collect();
         let mut out = Map::new();
@@ -317,9 +324,17 @@ impl<'a> ControlAgent<'a> {
         let session_id = params
             .get("sessionId")
             .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 RpcError::new(ERR_INVALID_PARAMS, "session/prompt requires sessionId")
             })?;
+        if !self.attached_sessions.contains(session_id) {
+            return Err(RpcError::new(
+                ERR_SESSION_NOT_FOUND,
+                format!("Session {session_id:?} is not attached on this connection"),
+            )
+            .with_data(json!({ "sessionId": session_id })));
+        }
         let blocks = validate_prompt_blocks(params.get("prompt"))?;
 
         if version >= 2 {
@@ -380,7 +395,18 @@ impl<'a> ControlAgent<'a> {
             return Ok(json!({ "messageId": msg_id }));
         }
 
-        // ACP v1: session/prompt blocks until the run settles and returns `{stopReason}`.
+        // ACP v1: one turn reserved per session; reject concurrent prompt with turn_active.
+        if self.active_runs.contains_key(session_id) {
+            return Err(RpcError::new(
+                ERR_INVALID_PARAMS,
+                format!("Session {session_id:?} already has an active turn"),
+            )
+            .with_data(json!({
+                "code": "turn_active",
+                "sessionId": session_id,
+            })));
+        }
+
         let req_id = Uuid::new_v4().simple().to_string();
         let run_id = self
             .controller
@@ -388,57 +414,18 @@ impl<'a> ControlAgent<'a> {
             .map_err(|e| control_err_to_rpc(&e, Some(session_id)))?;
         self.active_runs
             .insert(session_id.to_string(), run_id.clone());
-        let result = self
-            .controller
-            .wait(&run_id, Some(300.0))
-            .map_err(|e| control_err_to_rpc(&e, Some(session_id)))?;
+
+        let mut streamer = LiveRunStreamer::new(session_id, &run_id, 1);
+        let result = self.controller.wait(&run_id, Some(300.0)).map_err(|e| {
+            self.active_runs.remove(session_id);
+            control_err_to_rpc(&e, Some(session_id))
+        })?;
         self.active_runs.remove(session_id);
 
-        if let Some(ref text) = result.final_response {
-            if !text.is_empty() {
-                notifications.push(json!({
-                    "jsonrpc": "2.0",
-                    "method": "session/update",
-                    "params": {
-                        "sessionId": session_id,
-                        "update": {
-                            "sessionUpdate": "agent_message_chunk",
-                            "content": { "type": "text", "text": text },
-                        },
-                    }
-                }));
-            }
-        }
-
-        match result.state {
-            RunState::Completed => {
-                let stop_reason = result
-                    .stop_reason
-                    .as_deref()
-                    .filter(|s| {
-                        matches!(
-                            *s,
-                            "end_turn" | "max_tokens" | "max_turn_requests" | "refusal"
-                        )
-                    })
-                    .unwrap_or("end_turn");
-                Ok(json!({ "stopReason": stop_reason }))
-            }
-            RunState::Interrupted => Ok(json!({ "stopReason": "cancelled" })),
-            RunState::Failed | RunState::Unknown => {
-                let msg = result
-                    .error
-                    .as_ref()
-                    .and_then(|e| e.get("message"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Run did not complete with confirmed native finality");
-                Err(RpcError::new(ERR_INTERNAL, msg).with_data(json!({
-                    "run_id": result.run_id,
-                    "state": result.state,
-                    "evidence": result.evidence,
-                })))
-            }
-        }
+        notifications.extend(streamer.drain(self.controller));
+        notifications.extend(streamer.terminal_updates_v1(&result));
+        let cancel_requested = self.cancelled_runs.remove(&run_id);
+        build_v1_prompt_response(&run_id, &result, cancel_requested)
     }
 
     fn handle_session_cancel(
@@ -450,10 +437,12 @@ impl<'a> ControlAgent<'a> {
         let session_id = params
             .get("sessionId")
             .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 RpcError::new(ERR_INVALID_PARAMS, "session/cancel requires sessionId")
             })?;
         if let Some(run_id) = self.active_runs.remove(session_id) {
+            self.cancelled_runs.insert(run_id.clone());
             self.controller
                 .interrupt(&run_id, &self.actor)
                 .map_err(|e| control_err_to_rpc(&e, Some(session_id)))?;

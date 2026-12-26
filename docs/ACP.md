@@ -232,6 +232,35 @@ The engine live/load/final path is lossless (`project_event` with
 Backend/profile gaps stay explicit per profile rather than
 counted as passes.
 
+## Native Rust ACP server (`crates/seshctl-acp`)
+
+The native Rust `seshctl acp --runtime <id>` server (`crates/seshctl-acp`) is the
+actively evolved dual-stack implementation supporting both stable ACP v1
+(`schema-v1.27.0`) and ACP v2 Preview over newline-delimited stdio:
+
+- **Per-connection lifecycle & guards:** enforces `session/new`/`load`/`resume`
+  attachment before `session/prompt` (`-32002` on unattached IDs), reserves one
+  v1 turn per session (`-32602` `turn_active` on concurrent prompts), rejects
+  non-empty `additionalDirectories` and non-stdio MCP transports (`-32602`),
+  validates absolute `cwd`, keeps `session/close` idempotent on `not_found`
+  (carrying `_meta.cancelConfirmed`) while retaining attachment on failed close,
+  and enforces confirmed `native`/`inferred` evidence and passthrough stop
+  reasons (`-32603` otherwise).
+- **Live incremental streaming & lossless reconciliation:** polls
+  `SessionController::events(...)` incrementally during active turns on scoped
+  background threads (`LiveRunStreamer`), emitting `agent_message_chunk`,
+  `agent_thought_chunk`, `tool_call`, and `tool_call_update` (preserving falsy
+  `rawInput`/`rawOutput` and announcing missed starts), then reconciles only the
+  missing tail against `RunResult::final_response` without duplication.
+- **Full-fidelity history replay:** `session/load` (v1) and `session/resume`
+  with `replayFrom: {type: "start"}` (v2) replay user, assistant, thinking,
+  compaction, `tool_call`, and `tool_result` events losslessly and fail closed
+  with `-32603` on unmappable content-bearing events.
+- **Verification:** `cargo test -p seshctl-acp`, `cargo test -p seshctl-cli --test cli_integration acp`,
+  and `uv run --extra acp pytest -W error -q tests/test_rust_acp_sdk.py tests/test_rust_cli_parity.py -k acp`
+  (real stdio via the official `agent-client-protocol` Python SDK and
+  Draft-2020-12 validation against `tests/fixtures/acp/schema-v1.27.0.json`).
+
 ## Verified launch / client recipe
 
 Serve one baseline runtime (registry/auth eligibility rechecked: no auth
